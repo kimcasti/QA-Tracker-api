@@ -1,10 +1,13 @@
 import fs from 'node:fs/promises';
+import { constants } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { upgradeCatalogRunner } from './automation-runner/upgrade-catalog-runner.mjs';
+import { upgradeScreenshotRunner } from './automation-runner/upgrade-screenshot-runner.mjs';
 
 // Update an existing qa-automation folder without replacing its connection,
-// reporter, evidence handling, recovery logic or project configuration.
+// reporter, connection or recovery logic. Screenshot collection is upgraded
+// separately, preserving the previous evidence helper in a backup.
 const folder = process.argv[2];
 if (!folder) throw new Error('Uso: node scripts/update-automation-runner.mjs <ruta a qa-automation>');
 const root = path.resolve(folder);
@@ -30,9 +33,12 @@ await fs.mkdir(artifacts`);
   replace("await request('register', { catalog: catalog.map(test => test.reference) });", "await request('register', { catalog: catalog.map(test => test.reference), environments: environmentConfig.available });");
   replace(/console\.log\('Ejecutor disponible:[^\n]*\);/, "console.log('Ejecutor disponible: ' + connection.projectName + ' - Chromium - ' + environmentConfig.available.join(', '));");
 }
-source = upgradeCatalogRunner(source);
+source = upgradeScreenshotRunner(upgradeCatalogRunner(source));
 const helper = path.join(path.dirname(fileURLToPath(import.meta.url)), 'automation-runner', 'runner-environment.mjs');
 if (source !== original) {
+  await fs.writeFile(file + '.before-screenshots.bak', original, { flag: 'wx' }).catch(error => {
+    if (error.code !== 'EEXIST') throw error;
+  });
   await fs.writeFile(file + '.before-environments.bak', original, { flag: 'wx' }).catch(error => {
     if (error.code !== 'EEXIST') throw error;
   });
@@ -41,5 +47,15 @@ if (source !== original) {
   });
 }
 await fs.copyFile(helper, path.join(root, 'scripts', 'runner-environment.mjs'));
+await fs.copyFile(path.join(path.dirname(helper), 'playwright.qa-tracker.config.ts.template'),
+  path.join(root, 'playwright.qa-tracker.config.ts'));
+const evidence = path.join(root, 'scripts', 'playwright-evidence.mjs');
+// Preserve any local customization before installing the bounded shared collector.
+try {
+  await fs.copyFile(evidence, evidence + '.before-screenshots.bak', constants.COPYFILE_EXCL);
+} catch (error) {
+  if (!['ENOENT', 'EEXIST'].includes(error.code)) throw error;
+}
+await fs.copyFile(path.join(path.dirname(helper), 'playwright-evidence.mjs'), evidence);
 if (source !== original) await fs.writeFile(file, source);
 console.log('Ejecutor actualizado: ' + root);

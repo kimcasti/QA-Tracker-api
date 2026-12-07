@@ -275,6 +275,26 @@ test('mixed modules, double click, atomic claim, selected-only publication and i
   await assert.rejects(service.complete(f.ctx({ jobId: a.id, results: results.map(r => ({ ...r, status: 'failed' })) })), /otros resultados/);
 });
 
+test('passed screenshots persist on the selected result and job receipt without touching manual evidence', async () => {
+  const f = fixture();
+  await f.register();
+  const job = await f.enqueue();
+  await service.poll(f.ctx({ claim: true }));
+  const manual = structuredClone(f.state().results[2]);
+  const evidenceImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJ1sAAAAASUVORK5CYII=';
+  const results = refs.map(automationReference => ({ automationReference, status: 'passed', evidenceImage }));
+  await service.complete(f.ctx({ jobId: job.id, results }));
+  for (const row of f.state().results.slice(0, 2)) {
+    assert.equal(row.result, 'passed');
+    assert.equal(row.evidenceImage, evidenceImage);
+  }
+  for (const outcome of f.state().jobs[0].outcomes) assert.equal(outcome.evidenceImage, evidenceImage);
+  assert.deepEqual(f.state().results[2], manual);
+  const writes = f.state().writes;
+  await service.complete(f.ctx({ jobId: job.id, results }));
+  assert.equal(f.state().writes, writes);
+});
+
 test('invalid references, offline runner, other organization and busy runner are rejected', async () => {
   const f = fixture(); await f.register();
   f.state().cases[0].automationReference = 'missing';

@@ -1,0 +1,13 @@
+// Copied to the automated project's root, beside playwright.e2e.config.ts.
+// Ordinary Playwright commands continue to use their existing configuration.
+import { defineConfig } from '@playwright/test';
+import base from './playwright.e2e.config';
+
+export default defineConfig({
+  ...base,
+  use: { ...base.use, screenshot: 'on' },
+  projects: base.projects?.map(project => ({
+    ...project,
+    use: { ...project.use, screenshot: 'on' },
+  })),
+});

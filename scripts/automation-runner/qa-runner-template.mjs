@@ -57,7 +57,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopping 
 async function playwright(args, extraEnv = {}) {
   if (stopping) throw new Error('Ejecutor detenido.');
   return new Promise((resolve, reject) => {
-    child = spawn(process.execPath, [cli, 'test', '--config=playwright.e2e.config.ts', '--project=chromium', '--workers=1', '--retries=0',
+    child = spawn(process.execPath, [cli, 'test', '--config=playwright.qa-tracker.config.ts', '--project=chromium', '--workers=1', '--retries=0',
       '--repeat-each=1', '--no-deps', '--forbid-only', ...args],
     { cwd: root, env: { ...env, ...executionEnv, ...extraEnv }, shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: 'inherit' });
     const timeout = setTimeout(() => stopChild(), 60 * 60 * 1000);

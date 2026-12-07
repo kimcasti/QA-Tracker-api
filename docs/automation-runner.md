@@ -68,7 +68,7 @@ PLAYWRIGHT_LOCAL_BASE_URL=http://localhost:3000
 PLAYWRIGHT_TEST_BASE_URL=https://tu-aplicacion-test.example.com
 ```
 
-Actualizar cada carpeta existente desde la raíz de QA Tracker:
+Actualizar cada carpeta existente desde la raíz del repositorio `api` de QA Tracker:
 
 ```bash
 node scripts/update-automation-runner.mjs "/ruta/al/proyecto/qa-automation"
@@ -85,6 +85,45 @@ el ambiente al recibir el trabajo. La selección se aplica al descubrimiento, ve
 y ejecución de Playwright. Las URLs específicas tienen prioridad sobre `PLAYWRIGHT_BASE_URL`;
 este override general sirve únicamente para el ambiente de inicio (`PLAYWRIGHT_ENV`, Local
 por defecto). Nunca se usa como fallback de otro ambiente.
+
+## Capturas de aprobados y fallidos
+
+Las invocaciones del ejecutor usan `--config=playwright.qa-tracker.config.ts`, no
+un flag `--screenshot` (no está disponible en el CLI instalado). Este wrapper se
+instala en la raíz de `qa-automation`, junto a `playwright.e2e.config.ts`, e importa
+esa configuración. Conserva sus opciones y rutas relativas, pero establece
+`use.screenshot: 'on'` tanto globalmente como en cada proyecto, incluso si el
+proyecto configuraba `'off'` o `'only-on-failure'`. No modifica la configuración
+normal ni cambia los comandos Playwright ajenos a QA Tracker.
+
+El actualizador anterior también instala el wrapper y actualiza
+`scripts/playwright-evidence.mjs`. Se aplica a ejecutores anteriores a los ambientes,
+a los que ya tienen ambientes y a los que ya admiten actualización de catálogo.
+Una configuración CLI desconocida o ambigua se rechaza antes de escribir archivos;
+no se sustituye silenciosamente un runner personalizado. El runner original se
+conserva en `qa-runner.mjs.before-screenshots.bak`; el recolector anterior, incluidas
+personalizaciones locales, queda en `playwright-evidence.mjs.before-screenshots.bak`.
+Estos respaldos no se sobrescriben al repetir la actualización. Revisar y adaptar
+las personalizaciones del recolector antes de volver a usarlo: el archivo activo
+se reemplaza por la versión distribuida. El wrapper es un archivo administrado por
+el actualizador; mantener las opciones propias en `playwright.e2e.config.ts`.
+
+Para distribuir carpetas nuevas, instalar `scripts/automation-runner/qa-runner-template.mjs`
+como `scripts/qa-runner.mjs` y ejecutar el mismo actualizador. La fuente del wrapper
+se distribuye como `scripts/automation-runner/playwright.qa-tracker.config.ts.template`:
+la extensión `.template` evita compilar una configuración del proyecto automatizado
+dentro del servidor API. No basta con copiar solo el runner.
+
+El recolector publica imágenes de resultados finales `passed` y `failed`, conserva
+el orden del reporte y prioriza las capturas de fallidos al repartir el presupuesto.
+Mantiene los límites existentes: 1 MiB por archivo de imagen y 3 MiB de data URLs
+acumuladas. Las capturas de aprobados no agregan notas de error. Un retry recuperado
+usa el último resultado, no la captura del fallo anterior. `skipped` y `unknown`
+no adjuntan capturas. La evidencia sigue siendo opcional: un test sin página, una
+página cerrada antes del cierre de fixtures, un archivo ausente o el presupuesto
+agotado pueden impedir adjuntarla; no se fabrica una imagen ni se cambia el resultado.
+La API ya acepta `evidenceImage` para aprobados y lo guarda en el resultado seleccionado
+y el recibo del trabajo, sin necesidad de cambiar el esquema.
 
 ## Verificación
 
