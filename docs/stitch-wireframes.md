@@ -24,12 +24,29 @@ Se agregan `api::ai.ai.listProjectWireframes` y `api::ai.ai.generateProjectWiref
 
 - GET `/api/ai/project/wireframes?projectId=<documentId>` devuelve `{data:{configured,versions}}`.
 - POST `/api/ai/project/wireframes` recibe `{data:{projectId,requestId,confirmedExternalSend:true}}`. `requestId` es UUID; se conserva para reconciliar resultados inciertos, no se genera otro automáticamente ante un timeout.
+- **Actualizar diseño** usa el mismo POST y los mismos permisos, añadiendo **ambos** campos: `operation:'revision'` y `sourceVersionId:<requestKey de la última versión autorizada>`. Requiere un UUID nuevo para esa intención confirmada; un replay conserva ese mismo UUID y fuente. No acepta instrucciones adicionales, ni crea un endpoint o grant nuevo. No confundir esta operación con GET/recargar galería.
+
+### Confirmación de una nueva versión
+
+Antes de confirmar, explicar que se enviarán a Stitch los valores **guardados actuales** de Acerca de: nombre, descripción, objetivo, requisitos básicos y normas empresariales. El servidor aplica el normalizador existente, conserva un snapshot privado y usa directamente el builder compartido del flujo. No necesita ni reescribe `aiWireframeBrief`, no genera un brief/análisis con otra IA y no modifica los requisitos. Los campos opcionales malformados se rechazan en lugar de inventar contenido.
+
+La confirmación autoriza **otra generación**, con posible cuota/costo de Stitch y un uso IA interno si completa correctamente. Crea una versión y un proyecto remoto privados **nuevos**; no edita el proyecto remoto anterior in-place, no reintenta el intento anterior y no concilia su gasto. Conservar historial y enlaces anteriores. La lectura GET sigue siendo read-only.
+
+### Claims, idempotencia y límites de revisión
+
+La revisión valida la fuente más reciente dentro de una transacción Strapi. Un CAS de la claim de origen y el índice único de claim activa serializan revisiones de diferentes UUID; la generación ordinaria también usa CAS sobre su predecesor para no saltarse esta exclusión. La claim histórica no se borra: su clave se archiva en una clave única de historial y se preservan clave original/owner, estado, pantallas y accounting en metadatos privados. `revisionOf`/`supersededBy` vinculan los registros privados; el DTO público permanece igual. Si falla crear/releer la nueva versión, la transacción revierte también el archivo de la claim original. Se agenda el worker únicamente después de confirmar el commit.
+
+Un UUID ya utilizado solo devuelve el intento de **igual propósito y fuente**. Cambiar de propósito/fuente lo rechaza, incluso si terminó. La pérdida de ACK después de commit conserva el intento; un replay jamás agenda otra generación ni cobra de nuevo. Si el proceso no alcanzó a agendarlo, queda bloqueado para conciliación: no existe recuperación automática de ese huérfano.
+
+Se admiten fuentes terminales `completed`, `partial`, `uncertain` (también `error`) cuando no hay otra operación activa ni accounting ambiguo. Una revisión deliberada de `partial`/`uncertain` no declara completado ni vuelve a cobrar el original. `accountingStatus:pending|uncertain` bloquea **siempre**, incluso en una fila histórica; generar otra versión nunca es un mecanismo para resolver ese accounting.
+
+**Limitación importante del legado:** una fila con estado SQL/raw `generating` se rechaza, aunque GET la proyecte `uncertain`, tenga pantallas/imágenes y su antigüedad exceda los 300 segundos del proveedor. La edad y el Set local no prueban que otro proceso haya terminado. Este cambio incorpora CAS en todas las escrituras/callbacks y chequeo de autoridad justo antes de `create_project` y `generate_screen_from_text`, pero no puede imponer esos fences a binarios antiguos ya en ejecución. Por ello **no libera ni archiva una claim raw-generating huérfana**; falla cerrado. El caso legado `generating` con cinco pantallas y tres previews sigue bloqueado, sin alterar historial, generar ni cobrar. Habilitarlo exige un protocolo de conciliación/quiescencia verificable para todos los workers; no está implementado y no se debe editar la base como atajo.
 
 Los registros e imágenes son privados y se proyectan en DTOs autorizados. No existe CRUD público del tipo interno. Las pantallas nuevas se almacenan en el JSON privado existente `metadata.screens` (identificador, título e imagen PNG base64 validada), sin nueva migración de esquema. Se conservan la lectura de `metadata.screenName`/`title` y `imageDataUrl` de las versiones históricas de una pantalla. `flowSummary` es una proyección textual acotada de la sección guardada «Flujo recomendado entre escenas»; si falta, se muestra un extracto del brief. La secuencia es el orden devuelto por Stitch, no conexiones verificadas ni transiciones automáticas; la galería es estática, no un prototipo navegable. Cada pantalla se proyecta con una allowlist, sin HTML ni metadatos privados; no se depende de cookies del navegador para verla. El enlace a Stitch sí requiere acceso a ese proyecto en la cuenta del proveedor.
 
 ## Errores y consumo
 
-Doble clic usa una sola solicitud. Si la respuesta se pierde, no se repite automáticamente la generación. Los estados **Resultado parcial** y **Resultado por verificar** conservan el bloqueo del proyecto para evitar duplicados y gasto. Actualizar consulta el estado guardado; no reenvía el brief.
+Doble clic usa una sola solicitud. Si la respuesta se pierde, no se repite automáticamente la generación. Los intentos parciales/inciertos conservan su claim y su historial; solo una revisión nueva, deliberada y confirmada puede superseder una fuente terminal elegible conforme al protocolo anterior. Recargar galería solo consulta el estado guardado. **Actualizar diseño** no es una recarga ni un reintento: solicita otra versión y otro posible consumo.
 
 La conciliación de estados parciales/inciertos es manual en este MVP y no existe aún un endpoint de recuperación. Abrir el proyecto de Stitch sirve para revisar el resultado, pero no libera por sí solo el bloqueo local. No editar directamente la base sin investigar el intento y su consumo.
 

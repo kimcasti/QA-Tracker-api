@@ -12,17 +12,80 @@ function fixture() {
     getOrganizationDocumentIdFromEntity: async () => 'org1', getProjectDocumentIdFromEntity: async () => 'project1',
     getOrganizationDocumentIdFromPayload: async () => null, getProjectDocumentIdFromPayload: async () => null,
   } as any);
-  const match = (row, where) => Object.entries(where || {}).every(([k,v]) => row[k] === v);
+  const match = (row, where) => Object.entries(where || {}).every(([k,v]) => v===null ? row[k]==null : row[k] === v);
   const repository = {
     findMany: async ({where}) => structuredClone(f.rows.filter(row=>match(row,where))),
     findOne: async ({where}) => structuredClone(f.rows.find(row=>match(row,where)) || null),
     create: async ({data}) => {f.writes++;if(f.failCreate)throw Error('save failed');if(data.activeKey && f.rows.some(row=>row.activeKey===data.activeKey))throw Error('unique active claim');if(f.rows.some(row=>row.requestKey===data.requestKey&&row.projectKey===data.projectKey&&row.organizationKey===data.organizationKey))throw Error('unique request');const row={id:f.rows.length+1,...structuredClone(data)};f.rows.push(row);return structuredClone(row);},
     update: async ({where,data}) => {f.writes++;const row=f.rows.find(row=>match(row,where));Object.assign(row,structuredClone(data));return structuredClone(row);},
   };
-  const strapi:any = {documents:()=>({findOne:async()=>structuredClone(f.project)}),db:{query:()=>repository},service:()=>({authorizeAi:async()=>true,consumeAiUsage:async()=>{f.charges++;}})};
+  let tail=Promise.resolve();
+  const transaction=async(callback:any)=>{const previous=tail;let release!:()=>void;tail=new Promise<void>(resolve=>{release=resolve;});await previous;const snapshot=structuredClone(f.rows);try{return await callback({});}catch(error){f.rows.splice(0,f.rows.length,...snapshot);throw error;}finally{release();}};
+  Object.assign(repository,{updateMany:async({where,data}:any)=>{const rows=f.rows.filter(row=>match(row,where));for(const row of rows){f.writes++;Object.assign(row,structuredClone(data));}return {count:rows.length};}});
+  const strapi:any = {documents:()=>({findOne:async()=>structuredClone(f.project)}),db:{query:()=>repository,transaction},service:()=>({authorizeAi:async()=>true,consumeAiUsage:async()=>{f.charges++;}})};
   return {f,strapi,authorize,options:{strapi,authorize,configured:()=>true,schedule:(job)=>{f.jobs.push(job);},provider:()=>({generate:async(input:any)=>{f.outbound++;await input.onProject('projects/123');const screens=[{screenName:'projects/123/screens/abc',title:'Reserva',imageDataUrl:png},{screenName:'projects/123/screens/done',title:'Confirmación',imageDataUrl:png}];for(const screen of screens)await input.onScreen(screen);return {projectName:'projects/123',screens};}})}};
 }
 const png='data:image/png;base64,iVBORw0KGgo=';
+const revisionId='00000000-0000-4000-8000-000000000002';
+const revisionInput={projectId:'project1',confirmedExternalSend:true,requestId:revisionId,operation:'revision',sourceVersionId:requestId};
+function seedSource(f:any,status='completed') {
+ const row={id:1,requestKey:requestId,projectKey:'project1',organizationKey:'org1',ownerRun:'previous-process',activeKey:status==='completed'?null:'org1:project1',status,startedAt:'2026-01-01T00:00:00.000Z',metadata:{projectName:'projects/old',screens:[{screenName:'projects/old/screens/a',title:'Anterior',imageDataUrl:png}]}};
+ f.rows.push(row);return structuredClone(row);
+}
+test('intentional revision saves current authorized requirements privately, preserves source and generates once without the old brief',async()=>{
+ const create=await implementation();const {f,options}=fixture();const old=seedSource(f);
+ Object.assign(f.project,{description:'Descripción actual',purpose:'Objetivo actual',coreRequirements:[' Capturar reserva '],businessRules:'Validar cupos',aiWireframeBrief:''});
+ let prompt='';const provider=options.provider;options.provider=()=>({generate:async(input:any)=>{prompt=input.prompt;return provider().generate(input);}});
+ const service=create(options);const first=await service.generate(7,revisionInput);
+ assert.equal(first.status,'generating');assert.equal(f.jobs.length,1);assert.equal(f.rows.length,2);
+ assert.equal(f.rows[0].status,old.status);assert.deepEqual(f.rows[0].metadata.screens,old.metadata.screens);
+ assert.equal(f.rows[0].metadata.supersededBy,revisionId);assert.equal(f.rows[1].metadata.revisionOf,requestId);
+ assert.deepEqual(f.rows[1].metadata.inputSnapshot,{name:'Reservas',description:'Descripción actual',purpose:'Objetivo actual',coreRequirements:['Capturar reserva'],businessRules:'Validar cupos'});
+ assert.doesNotMatch(JSON.stringify(first),/inputSnapshot|revisionOf|metadata/);
+ await f.jobs.shift()!();assert.match(prompt,/Descripción actual/);assert.match(prompt,/ONE coherent end-to-end/);
+ assert.equal(f.outbound,1);assert.equal(f.charges,1);assert.equal(f.rows[0].status,'completed');assert.equal(f.rows[1].status,'completed');assert.equal(f.project.aiWireframeBrief,'');
+});
+
+test('revision normalizes nullable persisted optional fields exactly like the existing brief path',async()=>{
+ const create=await implementation();const {f,options}=fixture();seedSource(f);
+ Object.assign(f.project,{description:null,purpose:null,coreRequirements:null,businessRules:null});
+ await create(options).generate(7,revisionInput);
+ assert.deepEqual(f.rows[1].metadata.inputSnapshot,{name:'Reservas',coreRequirements:[]});
+});
+
+test('SQL JSON key ordering does not turn verified revision snapshots or checkpoints into failures',async()=>{
+ const create=await implementation();const {f,options,strapi}=fixture();seedSource(f);const repo=strapi.db.query();const find=repo.findOne;
+ const reorder=(value:any):any=>Array.isArray(value)?value.map(reorder):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,reorder(value[key])])):value;
+ repo.findOne=async(args:any)=>reorder(await find(args));
+ await create(options).generate(7,revisionInput);await f.jobs.shift()!();
+ assert.equal(f.rows[1].status,'completed');assert.equal(f.outbound,1);assert.equal(f.charges,1);
+});
+
+test('supersession fences every old callback and accounting while preserving terminal partial artifacts and original claim',async()=>{
+ const create=await implementation();const {f,options}=fixture();let callbacks:any;
+ options.provider=()=>({generate:async(input:any)=>{f.outbound++;callbacks=input;await input.onProject('projects/123');await input.onScreen({screenName:'projects/123/screens/a',title:'Parcial',imageDataUrl:png});throw Error('offline partial');}}) as any;
+ const service=create(options);await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});await f.jobs.shift()!();
+ const original=structuredClone(f.rows[0]);assert.equal(original.status,'partial');
+ await service.generate(7,revisionInput);const snapshot=structuredClone(f.rows);
+ assert.equal(f.rows[0].metadata.archivedClaim.activeKey,original.activeKey);assert.equal(f.rows[0].ownerRun,original.ownerRun);
+ assert.notEqual(f.rows[0].activeKey,original.activeKey);assert.equal(f.rows[0].status,'partial');
+ await assert.rejects(callbacks.onScreen({screenName:'projects/123/screens/late',title:'Late',imageDataUrl:png}),/authority|claim|fenc/i);
+ await assert.rejects(callbacks.onProject('projects/late'),/authority|claim|fenc/i);
+ assert.deepEqual(f.rows,snapshot);assert.equal(f.charges,0);assert.equal(f.outbound,1);
+});
+test('a queued obsolete worker cannot enter provider after losing durable authority',async()=>{
+ const create=await implementation();const {f,options}=fixture();const service=create(options);
+ await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});
+ f.rows[0].activeKey='archived:external-fence';const snapshot=structuredClone(f.rows);
+ await f.jobs.shift()!();assert.equal(f.outbound,0);assert.equal(f.charges,0);assert.deepEqual(f.rows,snapshot);
+});
+
+test('ordinary generation also CAS-serializes the previous terminal source so it cannot race revision latest-source validation',async()=>{
+ const create=await implementation();const {f,options}=fixture();const old=seedSource(f);
+ await create(options).generate(7,{projectId:'project1',confirmedExternalSend:true,requestId:revisionId});
+ assert.notEqual(f.rows[0].activeKey,old.activeKey);assert.equal(f.rows[0].metadata.followedBy,revisionId);
+ assert.equal(f.rows[0].status,old.status);assert.equal(f.jobs.length,1);
+});
 
 test('one click durably saves pending before outbound; double clicks replay and one job completes one coherent screen set', async()=>{
   const create=await implementation();const {f,options}=fixture();const service=create(options);
@@ -63,6 +126,69 @@ test('uncertain accounting retains the durable claim and artifact without replay
     await assert.rejects(current.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId:'00000000-0000-4000-8000-000000000002'}),/pending|uncertain/i);
   }
   assert.equal(f.outbound,1);assert.equal(f.charges,1);assert.equal(f.jobs.length,0);assert.equal(f.rows.length,1);
+});
+test('revision validation and access failures never write, enqueue, generate or charge',async()=>{
+ const create=await implementation();
+ for(const variant of ['viewer','foreign','unassigned','unauthenticated','consent','instructions','operation-only','source-only','bad-operation','bad-source','same-id','missing-source','foreign-source','stale-source','unconfigured','plan','requirements']) {
+  const {f,options,strapi}=fixture();seedSource(f);const input:any={...revisionInput};let user=7;
+  if(variant==='viewer')f.role='viewer';if(variant==='foreign')f.organization='other';if(variant==='unassigned')f.assigned=false;if(variant==='unauthenticated')user=0;
+  if(variant==='consent')input.confirmedExternalSend=false;if(variant==='instructions')input.instructions='not allowed';
+  if(variant==='operation-only')delete input.sourceVersionId;if(variant==='source-only')delete input.operation;if(variant==='bad-operation')input.operation='regenerate';if(variant==='bad-source')input.sourceVersionId='bad';if(variant==='same-id')input.requestId=requestId;
+  if(variant==='missing-source')f.rows=[];if(variant==='foreign-source')f.rows[0].organizationKey='foreign';
+  if(variant==='stale-source')f.rows.push({...structuredClone(f.rows[0]),id:2,requestKey:'00000000-0000-4000-8000-000000000003',startedAt:'2026-02-01T00:00:00.000Z'});
+  if(variant==='unconfigured')options.configured=()=>false;if(variant==='plan')strapi.service=()=>({authorizeAi:async()=>{throw Error('plan denied');}});if(variant==='requirements')(f.project as any).coreRequirements=['x'.repeat(1001)];
+  const snapshot=structuredClone(f.rows);await assert.rejects(create(options).generate(user,input),()=>true,variant);
+  assert.deepEqual(f.rows,snapshot,variant);assert.equal(f.writes,0,variant);assert.equal(f.jobs.length,0,variant);assert.equal(f.outbound,0,variant);assert.equal(f.charges,0,variant);
+ }
+});
+test('terminal uncertain may be superseded intentionally, but raw generating and ambiguous accounting always fail closed regardless of age',async()=>{
+ const create=await implementation();
+ for(const status of ['completed','partial','uncertain','generating'])for(const accounting of [undefined,'completed','pending','uncertain']) {
+  const {f,options}=fixture();seedSource(f,status);if(accounting)f.rows[0].metadata.accountingStatus=accounting;
+  const service=create(options);const snapshot=structuredClone(f.rows);
+  if(status==='generating'||['pending','uncertain'].includes(accounting!)) {
+   await assert.rejects(service.generate(7,revisionInput),/pending|uncertain|legacy/i);assert.deepEqual(f.rows,snapshot);assert.equal(f.jobs.length,0);assert.equal(f.writes,0);
+  } else {
+   await service.generate(7,revisionInput);assert.equal(f.rows[0].status,status);assert.equal(f.rows[0].metadata.accountingStatus,accounting);assert.equal(f.rows.length,2);assert.equal(f.jobs.length,1);
+   const replay=await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});assert.equal(replay.id,requestId);assert.equal(f.jobs.length,1);
+  }
+  assert.equal(f.outbound,0);assert.equal(f.charges,0);
+ }
+});
+test('separate instances double-update one UUID replay one durable revision; changed UUIDs race for one source',async()=>{
+ const create=await implementation();
+ for(const same of [true,false]) {
+  const {f,options}=fixture();seedSource(f);
+  const outcomes=await Promise.allSettled([create(options).generate(7,revisionInput),create(options).generate(7,{...revisionInput,requestId:same?revisionId:'00000000-0000-4000-8000-000000000003'})]);
+  assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,same?2:1);assert.equal(f.rows.length,2);assert.equal(f.jobs.length,1);assert.equal(f.rows.filter(r=>r.activeKey==='org1:project1').length,1);
+  await f.jobs.shift()!();assert.equal(f.outbound,1);assert.equal(f.charges,1);
+ }
+});
+test('request UUID cannot be reused for a different source or generation purpose, even after completion',async()=>{
+ const create=await implementation();const {f,options}=fixture();seedSource(f);const service=create(options);
+ await assert.rejects(service.generate(7,{...revisionInput,requestId}),/Invalid|purpose/);
+ await service.generate(7,revisionInput);await f.jobs.shift()!();
+ for(const input of [{projectId:'project1',confirmedExternalSend:true,requestId:revisionId},{...revisionInput,sourceVersionId:'00000000-0000-4000-8000-000000000003'}])await assert.rejects(service.generate(7,input),/purpose/);
+ assert.equal(f.rows.length,2);assert.equal(f.outbound,1);assert.equal(f.charges,1);
+});
+test('create, source CAS and readback failures roll back source supersession and schedule no provider work',async()=>{
+ const create=await implementation();
+ for(const variant of ['create','cas','readback','snapshot']) {
+   const {f,options,strapi}=fixture();seedSource(f);const snapshot=structuredClone(f.rows);const repo=strapi.db.query();
+   if(variant==='snapshot'){const createRow=repo.create;repo.create=async({data}:any)=>createRow({data:{...data,metadata:{...data.metadata,inputSnapshot:null}}});}
+  if(variant==='create')f.failCreate=true;if(variant==='cas')repo.updateMany=async()=>({count:0});
+  if(variant==='readback'){const find=repo.findOne;repo.findOne=async(args:any)=>args.where.id===2?null:find(args);}
+  await assert.rejects(create(options).generate(7,revisionInput));assert.deepEqual(f.rows,snapshot,variant);assert.equal(f.jobs.length,0);assert.equal(f.outbound,0);assert.equal(f.charges,0);
+ }
+});
+test('lost postcommit acknowledgement preserves both claims and replay never reschedules or charges',async()=>{
+ const create=await implementation();const {f,options,strapi}=fixture();seedSource(f);const transaction=strapi.db.transaction;
+ strapi.db.transaction=async(callback:any)=>{await transaction(callback);throw Error('commit ACK lost');};
+ await assert.rejects(create(options).generate(7,revisionInput),/ACK lost/);
+ assert.equal(f.rows.length,2);assert.equal(f.rows[0].metadata.supersededBy,revisionId);assert.equal(f.rows[1].activeKey,'org1:project1');assert.equal(f.jobs.length,0);
+ const service=create(options);const replay=await service.generate(7,revisionInput);assert.equal(replay.id,revisionId);assert.equal(replay.status,'uncertain');assert.equal(f.rows[0].status,'completed');assert.equal(f.rows[1].status,'generating');
+ await assert.rejects(service.generate(7,{...revisionInput,sourceVersionId:revisionId,requestId:'00000000-0000-4000-8000-000000000003'}),/pending|uncertain/);
+ assert.equal(f.outbound,0);assert.equal(f.charges,0);assert.equal(f.jobs.length,0);
 });
 async function implementation(){const module=await import('./wireframes').catch(()=>null);assert.ok(module?.createWireframesService,'wireframe service must exist');return module.createWireframesService;}
 

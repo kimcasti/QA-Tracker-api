@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { errors } from '@strapi/utils';
 import { authorizeWireframeProject } from './wireframe-scope';
-import { buildStitchFlowPrompt } from './wireframe-prompt';
+import { buildStitchFlowPrompt, normalizeWireframeBriefInput } from './wireframe-prompt';
 import { createStitchProvider, validatedPngDataUrl } from './stitch-provider';
 import tenantAccess from '../../../policies/tenant-access';
 export const WIREFRAME_UID = 'api::stitch-wireframe.stitch-wireframe';
@@ -37,15 +38,23 @@ export function createWireframesService(options: Options) {
       ...(projectName?{stitchUrl:`https://stitch.withgoogle.com/projects/${projectName.split('/')[1]}`} : {}),
       ...(typeof row.metadata?.flowSummary==='string'?{flowSummary:row.metadata.flowSummary.slice(0,4000)}:{}),screens};
   };
+  const authorityWhere=(row:any)=>({id:row.id,ownerRun:instance,status:'generating',activeKey:`${row.organizationKey}:${row.projectKey}`});
+  async function assertAuthority(row:any) {
+    const actual=await repository().findOne({where:authorityWhere(row)});
+    if(!actual || actual.metadata?.supersededBy)throw new Error('Wireframe worker lost durable claim authority.');
+  }
   async function save(row:any,data:any) {
-    await repository().update({where:{id:row.id},data});
+    const changed=await repository().updateMany({where:authorityWhere(row),data});
+    if(changed.count!==1)throw new Error('Wireframe worker lost durable claim authority.');
     const actual=await repository().findOne({where:{id:row.id}});
-    if (!actual || Object.entries(data).some(([key,value])=>JSON.stringify(actual[key])!==JSON.stringify(value))) throw new Error('Private wireframe save could not be verified.');
+    if (!actual || Object.entries(data).some(([key,value])=>!isDeepStrictEqual(actual[key],value))) throw new Error('Private wireframe save could not be verified.');
     Object.assign(row,actual);
   }
   async function work(userId:number,project:any,row:any) {
     try {
-      const result=await (options.provider || createStitchProvider)().generate({title:`${project.name} — lo-fi`,prompt:buildStitchFlowPrompt(project.aiWireframeBrief),
+      await assertAuthority(row);
+      const result=await (options.provider || createStitchProvider)().generate({title:`${project.name} — lo-fi`,prompt:buildStitchFlowPrompt(row.metadata?.operation==='revision'?JSON.stringify(row.metadata.inputSnapshot):project.aiWireframeBrief),
+        beforeGenerate:()=>assertAuthority(row),
         onProject:async(projectName:string)=>save(row,{metadata:{...row.metadata,projectName,screens:[]}}),
         onScreen:async(screen:any)=>{
           const previous=Array.isArray(row.metadata?.screens)?row.metadata.screens:[];
@@ -73,7 +82,9 @@ export function createWireframesService(options: Options) {
     },
     async generate(userId:number,input:any):Promise<WireframeVersion> {
       const project=await authorizeWireframeProject(strapi,userId,input?.projectId,true,authorize);
-      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!['projectId','confirmedExternalSend','requestId'].includes(key)) || input.confirmedExternalSend !== true || typeof input.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) throw new errors.ValidationError('Invalid wireframe request or missing external-send confirmation.');
+      const revision=input?.operation==='revision';
+      const uuid=(value:any)=>typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!['projectId','confirmedExternalSend','requestId','operation','sourceVersionId'].includes(key)) || input.confirmedExternalSend !== true || !uuid(input.requestId) || (revision?(!uuid(input.sourceVersionId) || input.sourceVersionId===input.requestId):(input.operation!==undefined || input.sourceVersionId!==undefined))) throw new errors.ValidationError('Invalid wireframe request or missing external-send confirmation.');
       const previous=tails.get(project.documentId)||Promise.resolve();
       let release!:()=>void;
       const next=new Promise<void>(resolve=>{release=resolve;});
@@ -82,18 +93,66 @@ export function createWireframesService(options: Options) {
       try {
         const rows=await rowsFor(project);
         const existing=rows.find((row:any)=>row.requestKey===input.requestId);
-        if(existing)return dto(existing);
-        if(rows.some((row:any)=>['generating','uncertain','partial'].includes(dto(row).status)))throw new errors.ApplicationError('A wireframe is pending or uncertain. Reconcile before generating again.');
+        if(existing){
+          if((existing.metadata?.operation==='revision')!==revision || (revision && existing.metadata?.revisionOf!==input.sourceVersionId))throw new errors.ValidationError('requestId was already used for a different purpose.');
+          return dto(existing);
+        }
+        if(revision){
+          if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
+          const inputSnapshot=normalizeWireframeBriefInput({name:project.name,description:project.description ?? undefined,purpose:project.purpose ?? undefined,coreRequirements:project.coreRequirements ?? [],businessRules:project.businessRules ?? undefined});
+          await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
+          const actual=await strapi.db.transaction(async()=>{
+            // Strapi 5 propagates this transaction implicitly through AsyncLocalStorage to query().
+            const current=await rowsFor(project);
+            const replay=current.find((row:any)=>row.requestKey===input.requestId);
+            if(replay){
+              if(replay.metadata?.operation!=='revision' || replay.metadata?.revisionOf!==input.sourceVersionId)throw new errors.ValidationError('requestId was already used for a different purpose.');
+              return {row:replay,created:false};
+            }
+            const latest=[...current].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt) || b.id-a.id)[0];
+            if(!latest || latest.requestKey!==input.sourceVersionId || latest.metadata?.supersededBy)throw new errors.ApplicationError('Revision source must be the latest authorized version.');
+            // A legacy generating row is NOT proven idle by age, projection, or this process\'s Set.
+            // Never reclaim it: old binaries do not honor fences before provider mutations/callbacks.
+            if(current.some((row:any)=>row.status==='generating' || ['pending','uncertain'].includes(row.metadata?.accountingStatus) || (row.id!==latest.id && !row.metadata?.supersededBy && ['partial','uncertain'].includes(row.status))))throw new errors.ApplicationError('A wireframe is pending or uncertain. Active/legacy work or ambiguous accounting requires reconciliation; revision cannot release it.');
+            const activeKey=`${project.organization.documentId}:${project.documentId}`;
+            const archivedClaim=`archived:${latest.requestKey}:${randomUUID()}`;
+            const changed=await repository().updateMany({where:{id:latest.id,status:latest.status,ownerRun:latest.ownerRun,activeKey:latest.activeKey ?? null},data:{activeKey:archivedClaim,metadata:{...latest.metadata,supersededBy:input.requestId,archivedClaim:{activeKey:latest.activeKey ?? null,ownerRun:latest.ownerRun}}}});
+            if(changed.count!==1)throw new errors.ApplicationError('Revision source claim changed; reload history.');
+            const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey,status:'generating',metadata:{operation:'revision',revisionOf:latest.requestKey,inputSnapshot}};
+            const row=await repository().create({data});
+            const saved=await repository().findOne({where:{id:row.id}});
+            const source=await repository().findOne({where:{id:latest.id}});
+            if(!saved || saved.requestKey!==input.requestId || saved.activeKey!==activeKey || saved.ownerRun!==instance || saved.status!=='generating' || saved.projectKey!==data.projectKey || saved.organizationKey!==data.organizationKey || !isDeepStrictEqual(saved.metadata,data.metadata) || source?.metadata?.supersededBy!==input.requestId || source.activeKey!==archivedClaim)throw new errors.ApplicationError('Revision save could not be verified.');
+            return {row:saved,created:true};
+          });
+          if(actual.created){running.add(project.documentId);schedule(()=>work(userId,project,actual.row));}
+          return dto(actual.row);
+        }
+        if(rows.some((row:any)=>!row.metadata?.supersededBy && ['generating','uncertain','partial'].includes(dto(row).status)))throw new errors.ApplicationError('A wireframe is pending or uncertain. Reconcile before generating again.');
         if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
         if(typeof project.aiWireframeBrief!=='string' || !project.aiWireframeBrief.trim() || project.aiWireframeBrief.length>30000)throw new errors.ValidationError('Save a nonempty wireframe brief (maximum 30000 characters) first.');
         await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
         const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary(project.aiWireframeBrief)}};
-        const row=await repository().create({data});
-        const actual=await repository().findOne({where:{id:row.id}});
-        if(!actual || actual.requestKey!==input.requestId || actual.status!=='generating' || actual.activeKey!==data.activeKey || actual.ownerRun!==instance || actual.projectKey!==data.projectKey || actual.organizationKey!==data.organizationKey)throw new errors.ApplicationError('Pending wireframe save could not be verified.');
-        running.add(project.documentId);
-        schedule(()=>work(userId,project,actual));
-        return dto(actual);
+        const claimed=await strapi.db.transaction(async()=>{
+          const current=await rowsFor(project);
+          const replay=current.find((row:any)=>row.requestKey===input.requestId);
+          if(replay){
+            if(replay.metadata?.operation==='revision')throw new errors.ValidationError('requestId was already used for a different purpose.');
+            return {row:replay,created:false};
+          }
+          if(current.some((row:any)=>['pending','uncertain'].includes(row.metadata?.accountingStatus) || (!row.metadata?.supersededBy && ['generating','partial','uncertain'].includes(row.status))))throw new errors.ApplicationError('A wireframe is pending or uncertain. Reconcile before generating again.');
+          const latest=[...current].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt) || b.id-a.id)[0];
+          if(latest){
+            const changed=await repository().updateMany({where:{id:latest.id,status:latest.status,activeKey:latest.activeKey ?? null},data:{activeKey:`archived:${latest.requestKey}:${randomUUID()}`,metadata:{...latest.metadata,followedBy:input.requestId,archivedClaim:latest.metadata?.archivedClaim || {activeKey:latest.activeKey ?? null,ownerRun:latest.ownerRun}}}});
+            if(changed.count!==1)throw new errors.ApplicationError('Wireframe source claim changed; reload history.');
+          }
+          const row=await repository().create({data});
+          const actual=await repository().findOne({where:{id:row.id}});
+          if(!actual || actual.requestKey!==input.requestId || actual.status!=='generating' || actual.activeKey!==data.activeKey || actual.ownerRun!==instance || actual.projectKey!==data.projectKey || actual.organizationKey!==data.organizationKey)throw new errors.ApplicationError('Pending wireframe save could not be verified.');
+          return {row:actual,created:true};
+        });
+        if(claimed.created){running.add(project.documentId);schedule(()=>work(userId,project,claimed.row));}
+        return dto(claimed.row);
       } finally {release();if(tails.get(project.documentId)===next)tails.delete(project.documentId);}
     },
   };

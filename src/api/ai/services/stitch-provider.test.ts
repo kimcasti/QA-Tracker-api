@@ -37,6 +37,15 @@ test('MCP JSON and SSE initialize then generate exactly once, verify private pro
 });
 
 const input={title:'Synthetic',prompt:'ONE screen',onProject:async()=>{},onScreen:async()=>{}};
+test('durable authority is checked immediately before each provider mutation, never after sending it',async()=>{
+ const {createStitchProvider}=await implementation();
+ for(const denied of [1,2]) {
+  const {calls,fetcher}=transport();let fences=0;
+  await assert.rejects(createStitchProvider({apiKey:'synthetic-test-key',fetcher:fetcher as any}).generate({...input,beforeGenerate:async()=>{fences++;if(fences===denied)throw Error('authority lost');}} as any),/authority lost/);
+  const mutations=calls.filter(c=>c.init.body).map(c=>JSON.parse(c.init.body).params?.name).filter(n=>['create_project','generate_screen_from_text'].includes(n));
+  assert.deepEqual(mutations,denied===1?[]:['create_project']);assert.equal(fences,denied);
+ }
+});
 test('hostile download destinations, public/foreign resources, corrupt or oversized image data fail closed',async()=>{
   const {createStitchProvider}=await implementation();
   for(const variant of ['foreign-url','credentials','http','public','foreign-project','foreign-screen','many','bad-base64','html','oversize','redirect','stream-limit']) {

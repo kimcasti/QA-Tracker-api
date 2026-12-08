@@ -1,7 +1,7 @@
 const MCP = 'https://stitch.googleapis.com/mcp';
 export type StitchScreen = {screenName:string;title:string;imageDataUrl?:string};
 export type StitchResult = {projectName:string;screens:StitchScreen[]};
-type Generation = {title:string;prompt:string;onProject:(name:string)=>Promise<void>;onScreen:(screen:StitchScreen)=>Promise<void>};
+type Generation = {title:string;prompt:string;beforeGenerate?:()=>Promise<void>;onProject:(name:string)=>Promise<void>;onScreen:(screen:StitchScreen)=>Promise<void>};
 export function createStitchProvider({apiKey=process.env.STITCH_API_KEY,fetcher=fetch,timeoutMs=300_000}:{apiKey?:string;fetcher?:typeof fetch;timeoutMs?:number}={}) {
   return {
     async generate(input:Generation):Promise<StitchResult> {
@@ -39,6 +39,10 @@ export function createStitchProvider({apiKey=process.env.STITCH_API_KEY,fetcher=
         return envelope.result;
       }
       async function tool(name:string,args:any):Promise<any> {
+        if(name==='create_project' || name==='generate_screen_from_text') {
+          await input.beforeGenerate?.();
+          if(controller.signal.aborted)throw Error('STITCH_TIMEOUT');
+        }
         const result=await rpc('tools/call',{name,arguments:args});
         if(result?.isError)throw Error('STITCH_TOOL_ERROR');
         return result.structuredContent || JSON.parse(result.content.find((item:any)=>item.type==='text').text);
