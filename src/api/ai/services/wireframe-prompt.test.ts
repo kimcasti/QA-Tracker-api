@@ -24,6 +24,31 @@ test('project information is primary and optional analysis is support, without m
 });
 
 
+test('brief and direct flow require login before the main menu without inventing account registration', async () => {
+ const module = await import('./wireframe-prompt');
+ for (const prompt of [module.buildWireframeBriefPrompt({name:'Reservas'}), module.buildStitchFlowPrompt('Brief histórico: no forzar login/dashboard')]) {
+  assert.match(prompt, /login obligatorio → menú principal/);
+  assert.match(prompt, /identificador[\s\S]*contraseña[\s\S]*recuperación/);
+  assert.match(prompt, /registro de cuentas solo si los requisitos/);
+  assert.match(prompt, /no inventes roles ni permisos/);
+ }
+ const direct = module.buildStitchFlowPrompt('Brief antiguo');
+ assert.doesNotMatch(direct, /sin forzar login|force login\/dashboard/);
+});
+
+test('both prompts ground the complete menu and prioritize capture forms within the screen budget', async () => {
+ const module = await import('./wireframe-prompt');
+ for (const prompt of [module.buildWireframeBriefPrompt({name:'Reservas', coreRequirements:['Capturar reservas']}), module.buildStitchFlowPrompt('Brief de reservas')]) {
+  for (const phrase of ['todos los módulos sugeridos', 'descripción, objetivo, requisitos básicos y reglas de negocio', 'por qué es necesario', 'listado → formulario de captura → confirmación/resultado', 'agrupación de campos', 'tipo de control', 'Guardar y Cancelar', 'prioriza formularios', 'módulos pendientes', 'campos, catálogos o datos confirmados']) assert.ok(prompt.includes(phrase), phrase);
+  assert.match(prompt, /2[\s\S]*12/);
+  assert.match(prompt, /supuestos separados/);
+ }
+ const brief = module.buildWireframeBriefPrompt({name:'Reservas'});
+ assert.match(brief, /## Módulos sugeridos y justificación/);
+ assert.match(brief, /## Priorización y pendientes/);
+ assert.match(brief, /último bloque[\s\S]*inglés[\s\S]*login[\s\S]*menú[\s\S]*formularios/);
+});
+
 test('brief and direct generation share concrete domain-adapted UX and lo-fi standards',async()=>{
  const module=await import('./wireframe-prompt');
  assert.equal(typeof module.buildStitchFlowPrompt,'function');
