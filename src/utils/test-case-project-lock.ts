@@ -1,4 +1,5 @@
 import type { Core } from '@strapi/strapi';
+import { assertFunctionalityEmpty, withCaseFunctionalityLock } from './functionality-delete-guard';
 
 const relationId = (value: unknown): string | undefined => {
   if (typeof value === 'string') return value;
@@ -12,13 +13,21 @@ const relationId = (value: unknown): string | undefined => {
 // This also protects against a new case acquiring a reference during a batch.
 export function installTestCaseProjectLock(strapi: Core.Strapi) {
   strapi.documents.use(async (context, next) => {
-    if (context.uid !== 'api::test-case.test-case' || !['create', 'update', 'delete'].includes(context.action)) return next();
+    if (context.uid === 'api::functionality.functionality' && context.action === 'delete') {
+      const { documentId } = context.params as { documentId: string };
+      return strapi.db.transaction(async ({ trx }) => {
+        await assertFunctionalityEmpty(strapi, documentId, trx);
+        return next();
+      });
+    }
+    if (context.uid !== 'api::test-case.test-case' || !['create', 'update', 'delete', 'clone'].includes(context.action)) return next();
     const params = context.params as { documentId?: string; data?: { project?: unknown } };
     const existing = params.documentId ? await strapi.documents('api::test-case.test-case').findOne({
       documentId: params.documentId, fields: ['documentId'], populate: { project: { fields: ['documentId'] } },
     }) : null;
     const projectIds = [...new Set([relationId(params.data?.project), existing?.project?.documentId].filter(Boolean))];
-    if (!projectIds.length) return next();
+    const write = () => context.action === 'delete' ? next() : withCaseFunctionalityLock(strapi, params, next);
+    if (!projectIds.length) return write();
     const projects = await strapi.db.query('api::project.project').findMany({
       where: { documentId: { $in: projectIds } }, orderBy: { id: 'asc' },
     });
@@ -26,7 +35,7 @@ export function installTestCaseProjectLock(strapi: Core.Strapi) {
       for (const project of projects) {
         await trx(strapi.db.metadata.get('api::project.project').tableName).where({ id: project.id }).forUpdate().first();
       }
-      return next();
+      return write();
     });
   });
 }

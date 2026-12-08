@@ -1,3 +1,4 @@
+import { assertFunctionalityEmpty } from '../../../utils/functionality-delete-guard';
 import { MANAGE_ROLES } from '../../../utils/access';
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
@@ -250,6 +251,18 @@ export function createFunctionalityController(input: CreateFunctionalityControll
   };
 
   return {
+  async delete(this: any, ctx) {
+    const documentId = ctx.params.documentId || ctx.params.id;
+    if (!documentId) throw new errors.ValidationError('Functionality documentId is required.');
+    await tenantAccess({ ...ctx, params: { documentId }, request: { ...ctx.request, body: { data: {} } } },
+      { contentTypeUid: 'api::functionality.functionality', allowedRoles: MANAGE_ROLES }, { strapi: input.strapi });
+    await this.validateQuery(ctx);
+    const query = await this.sanitizeQuery(ctx);
+    await assertFunctionalityEmpty(input.strapi, documentId);
+    await input.strapi.service('api::functionality.functionality').delete(documentId, query);
+    ctx.status = 204;
+  },
+
   async reorder(ctx) {
     const userId = ctx.state.user?.id;
 
