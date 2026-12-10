@@ -8,9 +8,12 @@ import tenantAccess from '../../../policies/tenant-access';
 export const WIREFRAME_UID = 'api::stitch-wireframe.stitch-wireframe';
 export type WireframeVersion = {id:string;status:'generating'|'completed'|'partial'|'error'|'uncertain';createdAt:string;stitchUrl?:string;message?:string;flowSummary?:string;screens:Array<{id:string;title:string;imageDataUrl?:string}>};
 type Options = {strapi:any;authorize?:typeof tenantAccess;configured?:()=>boolean;schedule?:(job:()=>Promise<void>)=>void;provider?:any};
-function proposedFlowSummary(brief:string):string {
-  const section=brief.match(/^##\s+Flujo recomendado entre escenas\s*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/m);
-  return (section?.[1]?.trim() || brief.trim()).slice(0,4000);
+function proposedFlowSummary():string {
+  return 'Flujo propuesto en cinco pantallas: Login para acceder; Menú principal para elegir la tarea; Listado para consultar e iniciar; Formulario para capturar y validar; Revisión/envío para revisar y confirmar. El éxito se muestra en contexto y la descarga solo si los requisitos la justifican.';
+}
+function compactStoredSummary(value:string):string {
+  const plain=value.trim();
+  return plain.length>0 && plain.length<=400 && !/[|+`#→│─┌┐└┘]/.test(plain) && ![...plain].some(char=>char.charCodeAt(0)<32) && !/-->|==>/.test(plain)?plain:proposedFlowSummary();
 }
 export function createWireframesService(options: Options) {
   const {strapi,authorize=tenantAccess,configured=()=>Boolean(process.env.STITCH_API_KEY?.trim()),schedule=(job)=>queueMicrotask(()=>{void job();})}=options;
@@ -36,7 +39,7 @@ export function createWireframesService(options: Options) {
     }
     return {id:row.requestKey,status:row.status==='generating' && (row.ownerRun!==instance || !running.has(row.projectKey))?'uncertain':row.status,createdAt:row.startedAt,
       ...(projectName?{stitchUrl:`https://stitch.withgoogle.com/projects/${projectName.split('/')[1]}`} : {}),
-      ...(typeof row.metadata?.flowSummary==='string'?{flowSummary:row.metadata.flowSummary.slice(0,4000)}:{}),screens};
+      ...(typeof row.metadata?.flowSummary==='string'?{flowSummary:compactStoredSummary(row.metadata.flowSummary)}:{}),screens};
   };
   const authorityWhere=(row:any)=>({id:row.id,ownerRun:instance,status:'generating',activeKey:`${row.organizationKey}:${row.projectKey}`});
   async function assertAuthority(row:any) {
@@ -65,7 +68,8 @@ export function createWireframesService(options: Options) {
           if(index<0)screens.push(item);else screens[index]={...screens[index],...item};
           await save(row,{metadata:{...row.metadata,screens}});
         }});
-      if(!Array.isArray(result.screens) || result.screens.length<2 || result.screens.length>12 || dto(row).screens.length!==result.screens.length || dto(row).screens.some(screen=>!screen.imageDataUrl))throw Error('STITCH_INCOMPLETE_FLOW');
+      const persisted=dto(row).screens;
+      if(result.projectName!==row.metadata?.projectName || !Array.isArray(result.screens) || result.screens.length!==5 || persisted.length!==5 || persisted.some((screen,index)=>!screen.imageDataUrl || screen.id!==result.screens[index]?.screenName))throw Error('STITCH_INCOMPLETE_FLOW');
       await save(row,{metadata:{...row.metadata,accountingStatus:'pending'}});
       await strapi.service('api::plan-access.plan-access').consumeAiUsage(userId,project.documentId,1);
       await save(row,{status:'completed',activeKey:null,metadata:{...row.metadata,accountingStatus:'completed'}});
@@ -118,7 +122,7 @@ export function createWireframesService(options: Options) {
             const archivedClaim=`archived:${latest.requestKey}:${randomUUID()}`;
             const changed=await repository().updateMany({where:{id:latest.id,status:latest.status,ownerRun:latest.ownerRun,activeKey:latest.activeKey ?? null},data:{activeKey:archivedClaim,metadata:{...latest.metadata,supersededBy:input.requestId,archivedClaim:{activeKey:latest.activeKey ?? null,ownerRun:latest.ownerRun}}}});
             if(changed.count!==1)throw new errors.ApplicationError('Revision source claim changed; reload history.');
-            const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey,status:'generating',metadata:{operation:'revision',revisionOf:latest.requestKey,inputSnapshot}};
+            const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey,status:'generating',metadata:{operation:'revision',revisionOf:latest.requestKey,inputSnapshot,flowSummary:proposedFlowSummary()}};
             const row=await repository().create({data});
             const saved=await repository().findOne({where:{id:row.id}});
             const source=await repository().findOne({where:{id:latest.id}});
@@ -132,7 +136,7 @@ export function createWireframesService(options: Options) {
         if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
         if(typeof project.aiWireframeBrief!=='string' || !project.aiWireframeBrief.trim() || project.aiWireframeBrief.length>30000)throw new errors.ValidationError('Save a nonempty wireframe brief (maximum 30000 characters) first.');
         await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
-        const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary(project.aiWireframeBrief)}};
+        const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary()}};
         const claimed=await strapi.db.transaction(async()=>{
           const current=await rowsFor(project);
           const replay=current.find((row:any)=>row.requestKey===input.requestId);

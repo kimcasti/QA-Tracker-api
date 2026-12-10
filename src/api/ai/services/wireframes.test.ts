@@ -23,7 +23,7 @@ function fixture() {
   const transaction=async(callback:any)=>{const previous=tail;let release!:()=>void;tail=new Promise<void>(resolve=>{release=resolve;});await previous;const snapshot=structuredClone(f.rows);try{return await callback({});}catch(error){f.rows.splice(0,f.rows.length,...snapshot);throw error;}finally{release();}};
   Object.assign(repository,{updateMany:async({where,data}:any)=>{const rows=f.rows.filter(row=>match(row,where));for(const row of rows){f.writes++;Object.assign(row,structuredClone(data));}return {count:rows.length};}});
   const strapi:any = {documents:()=>({findOne:async()=>structuredClone(f.project)}),db:{query:()=>repository,transaction},service:()=>({authorizeAi:async()=>true,consumeAiUsage:async()=>{f.charges++;}})};
-  return {f,strapi,authorize,options:{strapi,authorize,configured:()=>true,schedule:(job)=>{f.jobs.push(job);},provider:()=>({generate:async(input:any)=>{f.outbound++;await input.onProject('projects/123');const screens=[{screenName:'projects/123/screens/abc',title:'Reserva',imageDataUrl:png},{screenName:'projects/123/screens/done',title:'Confirmación',imageDataUrl:png}];for(const screen of screens)await input.onScreen(screen);return {projectName:'projects/123',screens};}})}};
+  return {f,strapi,authorize,options:{strapi,authorize,configured:()=>true,schedule:(job)=>{f.jobs.push(job);},provider:()=>({generate:async(input:any)=>{f.outbound++;await input.onProject('projects/123');const screens=['Login','Menú principal','Listado','Formulario','Revisión/envío'].map((title,i)=>({screenName:`projects/123/screens/s${i+1}`,title,imageDataUrl:png}));for(const screen of screens)await input.onScreen(screen);return {projectName:'projects/123',screens};}})}};
 }
 const png='data:image/png;base64,iVBORw0KGgo=';
 const revisionId='00000000-0000-4000-8000-000000000002';
@@ -42,7 +42,7 @@ test('intentional revision saves current authorized requirements privately, pres
  assert.equal(f.rows[0].metadata.supersededBy,revisionId);assert.equal(f.rows[1].metadata.revisionOf,requestId);
  assert.deepEqual(f.rows[1].metadata.inputSnapshot,{name:'Reservas',description:'Descripción actual',purpose:'Objetivo actual',coreRequirements:['Capturar reserva'],businessRules:'Validar cupos'});
  assert.doesNotMatch(JSON.stringify(first),/inputSnapshot|revisionOf|metadata/);
- await f.jobs.shift()!();assert.match(prompt,/Descripción actual/);assert.match(prompt,/ONE coherent end-to-end/);
+ await f.jobs.shift()!();assert.match(prompt,/Descripción actual/);assert.match(prompt,/five independent screens/);
  assert.equal(f.outbound,1);assert.equal(f.charges,1);assert.equal(f.rows[0].status,'completed');assert.equal(f.rows[1].status,'completed');assert.equal(f.project.aiWireframeBrief,'');
 });
 
@@ -94,7 +94,7 @@ test('one click durably saves pending before outbound; double clicks replay and 
   assert.deepEqual(first,replay);assert.equal(first.status,'generating');assert.equal(f.rows.length,1);assert.equal(f.jobs.length,1);assert.equal(f.outbound,0);
   await f.jobs.shift()!();
   const result=await service.list(7,'project1');
-  assert.equal(result.versions[0].status,'completed');assert.equal(result.versions[0].screens.length,2);
+  assert.equal(result.versions[0].status,'completed');assert.equal(result.versions[0].screens.length,5);
   assert.equal(result.versions[0].screens[0].imageDataUrl,png);assert.equal(result.versions[0].stitchUrl,'https://stitch.withgoogle.com/projects/123');
   assert.equal(f.outbound,1);assert.equal(f.charges,1);
   const completed=await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});assert.equal(completed.status,'completed');assert.equal(f.jobs.length,0);
@@ -268,7 +268,7 @@ test('a later download failure retains ordered IDs and earlier images durably, i
  }}) as any;
  const service=create(options);await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});await f.jobs.shift()!();
  const restarted=create(options);const version=(await restarted.list(7,'project1')).versions[0];
- assert.equal(version.status,'partial');assert.equal(version.flowSummary,'Inicio → Reserva → Confirmación\nVolver conserva el borrador.');
+ assert.equal(version.status,'partial');assert.match(version.flowSummary!,/^Flujo propuesto en cinco pantallas/);
  assert.deepEqual(version.screens,[{id:'projects/123/screens/a',title:'Inicio',imageDataUrl:png},{id:'projects/123/screens/b',title:'Reserva'}]);
  assert.equal(f.rows[0].activeKey,'org1:project1');
  await restarted.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});
@@ -282,18 +282,18 @@ test('new nested DTOs allowlist every screen and keep legacy one-screen versions
  f.rows.push({...base,id:2,requestKey:'new',metadata:{projectName:'projects/123',flowSummary:'Inicio → Fin',secret:'hidden',screens:[{screenName:'projects/123/screens/a',title:'Inicio',imageDataUrl:png,secret:'hidden'},{screenName:'projects/999/screens/foreign',title:'Foreign',imageDataUrl:png},{screenName:'projects/123/screens/b',title:'Fin',imageDataUrl:'data:text/html,bad'},{screenName:'projects/123/screens/a',title:'Duplicate'},null]}});
  const versions=(await create(options).list(7,'project1')).versions;
  assert.deepEqual(versions[0].screens,[{id:'projects/123/screens/old',title:'Anterior',imageDataUrl:png}]);
- assert.equal(versions[1].flowSummary,'Inicio → Fin');assert.deepEqual(versions[1].screens,[{id:'projects/123/screens/a',title:'Inicio',imageDataUrl:png},{id:'projects/123/screens/b',title:'Fin'}]);
+ assert.match(versions[1].flowSummary!,/^Flujo propuesto en cinco pantallas/);assert.deepEqual(versions[1].screens,[{id:'projects/123/screens/a',title:'Inicio',imageDataUrl:png},{id:'projects/123/screens/b',title:'Fin'}]);
  assert.doesNotMatch(JSON.stringify(versions),/hidden|Foreign|data:text|Duplicate/);
 });
 
 
-test('real adapter checkpoints a three-screen set through service persistence when its second image fails',async()=>{
+test('real adapter stops after second image fails, preserving ordered partial screens and prior artifacts',async()=>{
  const {createStitchProvider}=await import('./stitch-provider');const create=await implementation();const {f,options}=fixture();
  let generations=0,downloads=0;
  const names=['a','b','c'].map(id=>`projects/123/screens/${id}`);
  const fetcher=async(url:any,init:any)=>{
   if(url.startsWith('https://stitch.googleapis.com/download/')) {
-   downloads++;assert.equal(f.rows[0].metadata.screens.length,3);
+   downloads++;assert.equal(f.rows[0].metadata.screens.length,downloads);
    if(downloads===2){assert.equal(f.rows[0].metadata.screens[0].imageDataUrl,png);throw Error('synthetic partial download');}
    return new Response(JSON.stringify({dataString:png.slice(22)}));
   }
@@ -302,8 +302,8 @@ test('real adapter checkpoints a three-screen set through service persistence wh
   let data:any={};const tool=body.params?.name;
   if(tool==='create_project'||tool==='get_project')data={name:'projects/123',visibility:'PRIVATE'};
   if(tool==='generate_screen_from_text') {
-   generations++;assert.match(body.params.arguments.prompt,/ONE coherent end-to-end/);assert.match(body.params.arguments.prompt,/validación inline/);
-   data={outputComponents:[{design:{screens:names.map((name,i)=>({name,title:`Paso ${i+1}`}))}}]};
+   generations++;assert.match(body.params.arguments.prompt,/exactly ONE independent desktop screen/);assert.match(body.params.arguments.prompt,/validación inline/);
+   data={outputComponents:[{design:{screens:[{name:names[generations-1],title:`Paso ${generations}`} ]}}]};
   }
   if(tool==='get_screen')data={name:body.params.arguments.name,screenshot:{downloadUrl:`https://stitch.googleapis.com/download/${body.params.arguments.name.split('/').pop()}`}};
   return new Response(JSON.stringify({jsonrpc:'2.0',id:body.id,result:{structuredContent:data}}));
@@ -311,9 +311,57 @@ test('real adapter checkpoints a three-screen set through service persistence wh
  options.provider=()=>createStitchProvider({apiKey:'synthetic-test-key',fetcher:fetcher as any}) as any;
  const service=create(options);await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});await f.jobs.shift()!();
  const restarted=create(options);const version=(await restarted.list(7,'project1')).versions[0];
- assert.equal(version.status,'partial');assert.deepEqual(version.screens.map((s:any)=>s.id),names);
- assert.deepEqual(version.screens.map((s:any)=>Boolean(s.imageDataUrl)),[true,false,true]);
+ assert.equal(version.status,'partial');assert.deepEqual(version.screens.map((s:any)=>s.id),names.slice(0,2));
+ assert.deepEqual(version.screens.map((s:any)=>Boolean(s.imageDataUrl)),[true,false]);
  await restarted.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});
  await assert.rejects(restarted.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId:'00000000-0000-4000-8000-000000000002'}),/pending|uncertain/i);
- assert.equal(generations,1);assert.equal(downloads,3);assert.equal(f.charges,0);assert.equal(f.rows[0].activeKey,'org1:project1');
+ assert.equal(generations,2);assert.equal(downloads,2);assert.equal(f.charges,0);assert.equal(f.rows[0].activeKey,'org1:project1');
+});
+
+test('new jobs cannot complete or charge unless exactly five unique screens are persisted; legacy galleries stay readable',async()=>{
+ const create=await implementation();
+ for(const count of [1,2,4,5,6]) {
+  const {f,options}=fixture();
+  options.provider=()=>({generate:async(input:any)=>{
+   await input.onProject('projects/123');const screens=Array.from({length:count},(_,i)=>({screenName:`projects/123/screens/s${i}`,title:`Paso ${i+1}`,imageDataUrl:png}));
+   for(const screen of screens)await input.onScreen(screen);return {projectName:'projects/123',screens};
+  }}) as any;
+  const service=create(options);await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});await f.jobs.shift()!();
+  assert.equal(f.rows[0].status,count===5?'completed':'partial',`count ${count}`);assert.equal(f.charges,count===5?1:0);
+ }
+});
+
+test('initial and revision jobs expose a short plain Spanish proposed flow without copying diagrams or inventing domain fields',async()=>{
+ const create=await implementation();
+ for(const revision of [false,true]) {
+  const {f,options}=fixture();if(revision)seedSource(f);
+  f.project.aiWireframeBrief='## Flujo recomendado entre escenas\n```\n+----+ → [Datos clínicos inventados]\n|    |\n```\n'+'campo falso '.repeat(100);
+  const version=await create(options).generate(7,revision?revisionInput:{projectId:'project1',confirmedExternalSend:true,requestId});
+  assert.equal(typeof version.flowSummary,'string');assert.ok(version.flowSummary!.length<=400);
+  for(const title of ['Login','Menú principal','Listado','Formulario','Revisión/envío'])assert.ok(version.flowSummary!.includes(title),title);
+  assert.doesNotMatch(version.flowSummary!,/[\n|+`→]|clínicos|campo falso/);
+ }
+});
+test('legacy diagram summaries are compacted only in DTOs, preserving historical status, screens and stored metadata',async()=>{
+ const create=await implementation();const {f,options}=fixture();seedSource(f);
+ f.rows[0].metadata.flowSummary='```\n+---+\n| A | → B\n```';const before=structuredClone(f.rows);
+ const version=(await create(options).list(7,'project1')).versions[0];
+ assert.equal(version.status,'completed');assert.equal(version.screens.length,1);assert.ok(version.flowSummary!.length<=400);assert.doesNotMatch(version.flowSummary!,/[|+`→]/);assert.deepEqual(f.rows,before);
+});
+
+test('five result entries must match the distinct persisted project screen IDs in the same order before accounting',async()=>{
+ const create=await implementation();
+ for(const variant of ['duplicate','foreign','reordered','project']) {
+  const {f,options}=fixture();const provider=options.provider;
+  options.provider=()=>({generate:async(input:any)=>{
+   const result=await provider().generate(input);
+   if(variant==='duplicate')result.screens[4]=result.screens[0];
+   if(variant==='foreign')result.screens[4]={...result.screens[4],screenName:'projects/999/screens/foreign'};
+   if(variant==='reordered')result.screens.reverse();
+   if(variant==='project')result.projectName='projects/999';
+   return result;
+  }}) as any;
+  const service=create(options);await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});await f.jobs.shift()!();
+  assert.equal(f.rows[0].status,'partial',variant);assert.equal(f.rows[0].metadata.screens.length,5);assert.equal(f.charges,0,variant);
+ }
 });
