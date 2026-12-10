@@ -25,6 +25,16 @@ test('local runtime, container and CI use the same supported Node 24 release', (
   assert.doesNotMatch(workflow, /node-version: 20|npm ci/);
 });
 
+test('API build and runtime retain required tools when NODE_ENV is production', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.dependencies.esbuild, '0.25.12', 'Strapi loads esbuild-register in production; its esbuild peer must be a direct dependency');
+  const npmLock = JSON.parse(read('package-lock.json'));
+  assert.equal(npmLock.packages[''].dependencies.esbuild, pkg.dependencies.esbuild);
+  assert.equal(npmLock.packages['node_modules/esbuild'].version, pkg.dependencies.esbuild);
+  assert.match(read('Dockerfile'), /yarn install --frozen-lockfile --production=false/,
+    'Container builds must install compiler devDependencies even when the host injects NODE_ENV=production');
+});
+
 test('API Docker context excludes host dependencies, repository state and dotenv secrets', () => {
   assert.ok(existsSync(resolve(root, '.dockerignore')), 'Missing safe API Docker context');
   const ignored = read('.dockerignore').split(/\r?\n/).map(line => line.trim());

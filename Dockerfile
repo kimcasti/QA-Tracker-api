@@ -4,7 +4,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json* yarn.lock* ./
 
-RUN test "$(yarn --version)" = "1.22.22" && yarn install --frozen-lockfile
+RUN test "$(yarn --version)" = "1.22.22" && yarn install --frozen-lockfile --production=false
 
 FROM node:${NODE_VERSION}-alpine AS build
 WORKDIR /app
