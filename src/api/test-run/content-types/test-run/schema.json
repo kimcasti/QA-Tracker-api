@@ -78,6 +78,9 @@
     "selectedFunctionalities": {
       "type": "json"
     },
+    "exploratoryNotebook": {
+      "type": "json"
+    },
     "organization": {
       "type": "relation",
       "relation": "manyToOne",

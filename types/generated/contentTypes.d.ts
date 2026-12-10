@@ -2600,6 +2600,7 @@ export interface ApiTestRunTestRun extends Struct.CollectionTypeSchema {
     environment: Schema.Attribute.Enumeration<['test', 'local', 'production']>;
     executionDate: Schema.Attribute.Date;
     exitCriteria: Schema.Attribute.JSON;
+    exploratoryNotebook: Schema.Attribute.JSON;
     identifiedRisks: Schema.Attribute.JSON;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<

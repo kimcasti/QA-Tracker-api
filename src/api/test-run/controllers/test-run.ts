@@ -1,4 +1,6 @@
 import tenantAccess from '../../../policies/tenant-access';
+import { saveExploration, withExploratoryRun } from '../../../utils/exploratory-notebook';
+import { isDeepStrictEqual } from 'node:util';
 import { ENGINEERING_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -13,7 +15,7 @@ type TestRunPayload = {
   description?: string | null;
   executionDate?: string | null;
   status?: 'draft' | 'in_progress' | 'completed' | 'cancelled' | 'final';
-  testType?: 'functional' | 'regression' | 'smoke' | 'integration' | 'uat';
+  testType?: 'functional' | 'regression' | 'smoke' | 'integration' | 'uat' | 'exploratory';
   priority?: 'critical' | 'high' | 'medium' | 'low';
   tester?: string | null;
   buildVersion?: string | null;
@@ -252,6 +254,7 @@ async function resolveOrganizationDocumentId(userId: number, payload: TestRunPay
 }
 
 export default factories.createCoreController('api::test-run.test-run', () => ({
+  exploration: saveExploration,
   async listSummary(ctx) {
     await this.validateQuery(ctx);
     const sanitizedQuery = await this.sanitizeQuery(ctx);
@@ -275,6 +278,9 @@ export default factories.createCoreController('api::test-run.test-run', () => ({
     }
 
     const payload = (ctx.request.body?.data || {}) as TestRunPayload;
+    if (payload.testType === 'exploratory' && ['final', 'completed'].includes(payload.status)) {
+      throw new errors.ForbiddenError('Complete the exploratory notebook before finalizing the run.');
+    }
     const projectDocumentId = extractRelationDocumentId(payload.project);
 
     if (!projectDocumentId) {
@@ -317,21 +323,24 @@ export default factories.createCoreController('api::test-run.test-run', () => ({
       throw new errors.ValidationError('Test run documentId is required.');
     }
 
-    const existing = await strapi.documents('api::test-run.test-run').findOne({
-      documentId,
-      populate: {
-        organization: true,
-        project: true,
-        sprint: true,
-        results: true,
-      },
-    });
-
-    if (!existing) {
-      throw new errors.NotFoundError('Test run not found.');
+    return withExploratoryRun(ctx, documentId, async existing => {
+    const incoming = (ctx.request.body?.data || {}) as TestRunPayload;
+    const effectiveTestType = incoming.testType ?? existing.testType;
+    const effectiveStatus = incoming.status ?? existing.status;
+    if (effectiveTestType === 'exploratory' && ['final', 'completed'].includes(effectiveStatus) &&
+        (effectiveTestType !== existing.testType || effectiveStatus !== existing.status)) {
+      throw new errors.ForbiddenError('Complete the exploratory notebook before finalizing the run.');
     }
-
-    const payload = (ctx.request.body?.data || {}) as TestRunPayload;
+    if (existing.exploratoryNotebook) {
+      const changed = (key: string, previous: any) => hasOwnProperty(incoming, key) && !isDeepStrictEqual((incoming as any)[key], previous);
+      if (changed('testType', existing.testType) ||
+          (hasOwnProperty(incoming, 'project') && extractRelationDocumentId(incoming.project) !== existing.project?.documentId) ||
+          changed('selectedFunctionalities', existing.selectedFunctionalities) || changed('selectedModules', existing.selectedModules) ||
+          changed('status', existing.status)) {
+        throw new errors.ForbiddenError('Exploratory notebook type, scope and completion are locked.');
+      }
+    }
+    const payload = (existing.testType === 'exploratory' || existing.exploratoryNotebook ? { ...existing, ...incoming } : incoming) as TestRunPayload;
     const projectDocumentId =
       extractRelationDocumentId(payload.project) ?? existing.project?.documentId ?? null;
 
@@ -366,5 +375,6 @@ export default factories.createCoreController('api::test-run.test-run', () => ({
     });
 
     ctx.body = { data: updated };
+    });
   },
 }));

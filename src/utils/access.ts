@@ -110,6 +110,7 @@ export const EXPOSED_ACTIONS = [
   'api::test-run.test-run.find',
   'api::test-run.test-run.findOne',
   'api::test-run.test-run.listSummary',
+  'api::test-run.test-run.exploration',
   'api::test-run.test-run.create',
   'api::test-run.test-run.update',
   'api::test-run.test-run.delete',
