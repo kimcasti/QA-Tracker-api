@@ -146,6 +146,36 @@ export default factories.createCoreController(
       const organizationDocumentId = await resolveOrganizationDocumentId(userId, payload);
       const sourceProjectDocumentId = extractRelationDocumentId(payload.sourceProject);
 
+      // Idempotent for exact duplicates, strictly scoped to the resolved organization.
+      const candidates = (await strapi.documents('api::external-participant.external-participant').findMany({
+        filters: {
+          organization: { documentId: organizationDocumentId },
+          name: { $eqi: normalized.name },
+        } as any,
+        populate: {
+          organization: {
+            fields: ['documentId', 'name'],
+          },
+          sourceProject: {
+            fields: ['documentId', 'name', 'key'],
+          },
+        },
+      })) as any[];
+      const comparableName = normalized.name.toLowerCase();
+      const comparableEmail = (normalized.email || '').toLowerCase();
+      const duplicate = (candidates || []).find(
+        candidate =>
+          candidate.organization?.documentId === organizationDocumentId &&
+          (candidate.sourceProject?.documentId ?? null) === (sourceProjectDocumentId ?? null) &&
+          String(candidate.name || '').trim().toLowerCase() === comparableName &&
+          String(candidate.email || '').trim().toLowerCase() === comparableEmail,
+      );
+
+      if (duplicate) {
+        ctx.body = { data: duplicate };
+        return;
+      }
+
       const created = await strapi.documents('api::external-participant.external-participant').create({
         data: {
           ...normalized,
