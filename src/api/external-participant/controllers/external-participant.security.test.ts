@@ -100,6 +100,77 @@ test('sourceProject-only creation resolves its organization; set relation is pre
   assert.equal(update.body.data.sourceProject, 'pA2');
 });
 
+function withExistingParticipants(f: ReturnType<typeof setup>, rows: any[]) {
+  const documents = f.strapi.documents;
+  let seen: any;
+  f.strapi.documents = (type: string) => type === uid
+    ? { ...documents(type), findMany: async (query: any) => {
+        seen = query;
+        const orgId = query.filters?.organization?.documentId;
+        const nameEqi = String(query.filters?.name?.$eqi ?? '').toLowerCase();
+        return rows.filter(row => row.organization?.documentId === orgId && row.name.toLowerCase() === nameEqi);
+      } }
+    : documents(type);
+  return () => seen;
+}
+
+test('create returns the existing participant for an exact duplicate without creating', async () => {
+  const f = setup();
+  const existing = { documentId: 'dup', name: 'Luis Lira', email: 'LUIS@x.test', organization: { documentId: 'A' } };
+  const seen = withExistingParticipants(f, [existing]);
+  const ctx: any = context(undefined, { name: ' luis lira ', email: 'luis@x.test', organization: 'A' }, 'POST');
+  await f.controller.create(ctx);
+  assert.equal(ctx.body.data, existing);
+  assert.ok(!f.calls.includes('create'));
+  assert.equal(seen().filters.organization.documentId, 'A');
+});
+
+test('create treats two empty emails as a duplicate', async () => {
+  const f = setup();
+  const existing = { documentId: 'dup', name: 'Ana', email: null, organization: { documentId: 'A' } };
+  withExistingParticipants(f, [existing]);
+  const ctx: any = context(undefined, { name: 'ana', organization: 'A' }, 'POST');
+  await f.controller.create(ctx);
+  assert.equal(ctx.body.data.documentId, 'dup');
+  assert.ok(!f.calls.includes('create'));
+});
+
+test('create makes a new participant when the name matches but the email differs', async () => {
+  const f = setup();
+  withExistingParticipants(f, [{ documentId: 'dup', name: 'Luis Lira', email: 'a@x.test', organization: { documentId: 'A' } }]);
+  const ctx: any = context(undefined, { name: 'Luis Lira', email: 'b@x.test', organization: 'A' }, 'POST');
+  await f.controller.create(ctx);
+  assert.ok(f.calls.includes('create'));
+  assert.equal(ctx.body.data.documentId, 'created');
+});
+
+test('create ignores same-name participants from another organization', async () => {
+  const f = setup();
+  withExistingParticipants(f, [{ documentId: 'other', name: 'Luis Lira', email: null, organization: { documentId: 'B' } }]);
+  const ctx: any = context(undefined, { name: 'Luis Lira', organization: 'A' }, 'POST');
+  await f.controller.create(ctx);
+  assert.ok(f.calls.includes('create'));
+  assert.equal(ctx.body.data.documentId, 'created');
+});
+
+test('create makes a new participant when name and email match but sourceProject differs', async () => {
+  const f = setup();
+  withExistingParticipants(f, [{ documentId: 'dup', name: 'Luis Lira', email: null, organization: { documentId: 'A' }, sourceProject: { documentId: 'pA2' } }]);
+  const ctx: any = context(undefined, { name: 'Luis Lira', organization: 'A', sourceProject: 'pA' }, 'POST');
+  await f.controller.create(ctx);
+  assert.ok(f.calls.includes('create'));
+  assert.equal(ctx.body.data.documentId, 'created');
+});
+
+test('create returns the existing participant when name, email and sourceProject all match', async () => {
+  const f = setup();
+  withExistingParticipants(f, [{ documentId: 'dup', name: 'Luis Lira', email: null, organization: { documentId: 'A' }, sourceProject: { documentId: 'pA' } }]);
+  const ctx: any = context(undefined, { name: 'Luis Lira', organization: 'A', sourceProject: 'pA' }, 'POST');
+  await f.controller.create(ctx);
+  assert.ok(!f.calls.includes('create'));
+  assert.equal(ctx.body.data.documentId, 'dup');
+});
+
 test('real list policy passes sourceProject predicates to controller without losing caller filter', async () => {
   const f = setup();
   let seen: any;

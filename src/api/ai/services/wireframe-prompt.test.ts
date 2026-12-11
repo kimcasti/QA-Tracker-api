@@ -40,7 +40,7 @@ test('both prompts ground the complete menu and prioritize capture forms within 
  const module = await import('./wireframe-prompt');
  for (const prompt of [module.buildWireframeBriefPrompt({name:'Reservas', coreRequirements:['Capturar reservas']}), module.buildStitchFlowPrompt('Brief de reservas')]) {
   for (const phrase of ['todos los módulos sugeridos', 'descripción, objetivo, requisitos básicos y reglas de negocio', 'por qué es necesario', 'listado → formulario de captura → confirmación/resultado', 'agrupación de campos', 'tipo de control', 'Guardar y Cancelar', 'prioriza formularios', 'módulos pendientes', 'campos, catálogos o datos confirmados']) assert.ok(prompt.includes(phrase), phrase);
-  assert.match(prompt, /2[\s\S]*12/);
+  assert.match(prompt, /exactamente cinco pantallas/);
   assert.match(prompt, /supuestos separados/);
  }
  const brief = module.buildWireframeBriefPrompt({name:'Reservas'});
@@ -56,5 +56,7 @@ test('brief and direct generation share concrete domain-adapted UX and lo-fi sta
   for(const phrase of ['actor','entrada','tarea principal','resultado','acción primaria','etiquetas persistentes','validación inline','resumen de errores','sin pérdida de datos','foco visible','teclado','contraste','divulgación progresiva','revisión','irreversible','vacío','cargando','error','éxito','sin patrones oscuros','navegación consistente','supuestos','LOFI OBLIGATORIO'])assert.ok(prompt.includes(phrase),phrase);
  }
  const direct=module.buildStitchFlowPrompt('Brief de reservas');
- assert.match(direct,/ONE.*end-to-end/);assert.match(direct,/2.*12/);assert.match(direct,/4.*7/);assert.doesNotMatch(direct,/exactly ONE desktop screen/);
+ assert.match(direct,/five independent screens/);assert.doesNotMatch(direct,/ONE generation|2 to 12|4 to 7/);
+ assert.match(direct,/Login.*Menú principal.*Listado.*Formulario.*Revisión\/envío/);
+ assert.match(direct,/descarga solo si/);
 });

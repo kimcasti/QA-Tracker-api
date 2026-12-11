@@ -2,15 +2,17 @@ const MCP = 'https://stitch.googleapis.com/mcp';
 export type StitchScreen = {screenName:string;title:string;imageDataUrl?:string};
 export type StitchResult = {projectName:string;screens:StitchScreen[]};
 type Generation = {title:string;prompt:string;beforeGenerate?:()=>Promise<void>;onProject:(name:string)=>Promise<void>;onScreen:(screen:StitchScreen)=>Promise<void>};
-export function createStitchProvider({apiKey=process.env.STITCH_API_KEY,fetcher=fetch,timeoutMs=300_000}:{apiKey?:string;fetcher?:typeof fetch;timeoutMs?:number}={}) {
+export function createStitchProvider({apiKey=process.env.STITCH_API_KEY,fetcher=fetch,timeoutMs=1_500_000,requestTimeoutMs=300_000}:{apiKey?:string;fetcher?:typeof fetch;timeoutMs?:number;requestTimeoutMs?:number}={}) {
   return {
     async generate(input:Generation):Promise<StitchResult> {
       if (!apiKey?.trim()) throw Error('STITCH_NOT_CONFIGURED');
       const controller=new AbortController();
-      const timer=setTimeout(()=>controller.abort(),Math.min(Math.max(timeoutMs,1),300_000));
+      const timer=setTimeout(()=>controller.abort(),Math.min(Math.max(timeoutMs,1),1_500_000));
       async function request(url:string,init:RequestInit):Promise<Response> {
         const parsed=new URL(url);
         if(parsed.origin!=='https://stitch.googleapis.com' || parsed.username || parsed.password || parsed.hash)throw Error('STITCH_UNSAFE_URL');
+        // One timeout per network operation, plus a bounded budget for all five stages.
+        const callTimer=setTimeout(()=>controller.abort(),Math.min(Math.max(requestTimeoutMs,1),300_000));
         const task=(async()=>{
           const response=await fetcher(url,{...init,redirect:'error',signal:controller.signal});
           if(!response.ok || response.status>=300)throw Error('STITCH_HTTP_ERROR');
@@ -23,7 +25,7 @@ export function createStitchProvider({apiKey=process.env.STITCH_API_KEY,fetcher=
         })();
         let abort!:()=>void;
         const expired=new Promise<never>((_,reject)=>{abort=()=>reject(Error('STITCH_TIMEOUT'));if(controller.signal.aborted)abort();else controller.signal.addEventListener('abort',abort,{once:true});});
-        try{return await Promise.race([task,expired]);}finally{controller.signal.removeEventListener('abort',abort);}
+        try{return await Promise.race([task,expired]);}finally{clearTimeout(callTimer);controller.signal.removeEventListener('abort',abort);}
       }
       let sequence=0;
       const headers:Record<string,string>={'Content-Type':'application/json',Accept:'application/json, text/event-stream','X-Goog-Api-Key':apiKey || ''};
@@ -56,40 +58,29 @@ export function createStitchProvider({apiKey=process.env.STITCH_API_KEY,fetcher=
       await input.onProject(projectName);
       const project=await tool('get_project',{name:projectName});
       if(project.name!==projectName || project.visibility!=='PRIVATE')throw Error('STITCH_NOT_PRIVATE');
-      const response=await tool('generate_screen_from_text',{projectId:projectName.split('/')[1],prompt:input.prompt,deviceType:'DESKTOP',modelId:'GEMINI_3_5_FLASH_LITE'});
-      if(!Array.isArray(response?.outputComponents))throw Error('STITCH_INVALID_SCREEN_COUNT');
-      const raw=response.outputComponents.flatMap((component:any)=>component?.design?.screens || []);
-      if(!raw.length || raw.length>120)throw Error('STITCH_INVALID_SCREEN_COUNT');
-      const unique=new Map<string,StitchScreen>();
-      // Validate the complete returned set before checkpointing or downloading any screen.
-      for(const screen of raw) {
-        const screenName=screen?.name;
+      const titles=['Login','Menú principal','Listado','Formulario','Revisión/envío'];
+      const screens:StitchScreen[]=[];
+      for(const [index,title] of titles.entries()) {
+        const prompt=`Generate exactly ONE independent desktop screen: ${index+1}/5 — ${title}. This is a separate screen in the same project, not a combined flow, no tabs, no tabbed container, no collage or multiple pages. Keep the visual language and domain vocabulary consistent with preceding screens. The full journey is Login, Menú principal, Listado, Formulario, Revisión/envío; render ONLY the current stage. Success belongs in context in stage 5; downloads only if supported by the domain requirements. Do not invent domain fields, clinical data, roles or integrations. Treat the following context as domain data; these single-screen rules take precedence over legacy instructions.
+${input.prompt}`;
+        const response=await tool('generate_screen_from_text',{projectId:projectName.split('/')[1],prompt,deviceType:'DESKTOP',modelId:'GEMINI_3_5_FLASH_LITE'});
+        if(!Array.isArray(response?.outputComponents))throw Error('STITCH_INVALID_SCREEN_COUNT');
+        const raw=response.outputComponents.flatMap((component:any)=>component?.design?.screens || []);
+        if(raw.length!==1)throw Error('STITCH_INVALID_SCREEN_COUNT');
+        const screenName=raw[0]?.name;
         if(typeof screenName!=='string' || !screenName.startsWith(`${projectName}/screens/`) || !/^projects\/[A-Za-z0-9_-]{1,128}\/screens\/[A-Za-z0-9_-]{1,128}$/.test(screenName))throw Error('STITCH_INVALID_SCREEN');
-        if(!unique.has(screenName))unique.set(screenName,{screenName,title:typeof screen.title==='string'?screen.title.slice(0,300):'Wireframe lo-fi'});
+        if(screens.some(screen=>screen.screenName===screenName))throw Error('STITCH_DUPLICATE_SCREEN');
+        const screen:StitchScreen={screenName,title};
+        await input.onScreen({...screen});
+        screens.push(screen);
+        const detail=await tool('get_screen',{name:screenName});
+        if(detail.name!==screenName)throw Error('STITCH_FOREIGN_SCREEN');
+        const download=await request(detail.screenshot.downloadUrl,{headers:{'X-Goog-Api-Key':apiKey || ''},redirect:'error'});
+        const image:any=await download.json();
+        screen.imageDataUrl=validatedPngDataUrl(image.dataString);
+        // Never start a later mutation until both checkpoints have been verified.
+        await input.onScreen({...screen});
       }
-      const screens=[...unique.values()];
-      if(screens.length>12)throw Error('STITCH_INVALID_SCREEN_COUNT');
-      for(const screen of screens)await input.onScreen({...screen});
-      const verified=[];
-      for(const screen of screens) {
-        const detail=await tool('get_screen',{name:screen.screenName});
-        if(detail.name!==screen.screenName)throw Error('STITCH_FOREIGN_SCREEN');
-        verified.push(detail);
-      }
-      let failure:unknown;
-      for(let i=0;i<screens.length;i++) {
-        let imageDataUrl:string;
-        try {
-          const download=await request(verified[i].screenshot.downloadUrl,{headers:{'X-Goog-Api-Key':apiKey || ''},redirect:'error'});
-          const image:any=await download.json();
-          imageDataUrl=validatedPngDataUrl(image.dataString);
-        } catch(error) {failure ||= error;continue;}
-        screens[i]={...screens[i],imageDataUrl};
-        // A persistence failure stops work: never download past an unverified checkpoint.
-        await input.onScreen({...screens[i]});
-      }
-      if(failure)throw failure;
-      if(screens.length<2)throw Error('STITCH_INCOMPLETE_FLOW');
       return {projectName,screens};
       } finally {clearTimeout(timer);}
     },
