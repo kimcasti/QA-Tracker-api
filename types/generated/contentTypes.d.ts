@@ -1315,6 +1315,128 @@ export interface ApiMeetingNoteMeetingNote extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiObservationSourceObservationSource
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'observation_sources';
+  info: {
+    displayName: 'Observation Source';
+    pluralName: 'observation-sources';
+    singularName: 'observation-source';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    ingestKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private &
+      Schema.Attribute.Unique;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::observation-source.observation-source'
+    > &
+      Schema.Attribute.Private;
+    organization: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::organization.organization'
+    > &
+      Schema.Attribute.Required;
+    project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'> &
+      Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiObservationObservation extends Struct.CollectionTypeSchema {
+  collectionName: 'observations';
+  info: {
+    displayName: 'Observation';
+    pluralName: 'observations';
+    singularName: 'observation';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    category: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 40;
+      }>;
+    conclusion: Schema.Attribute.Text;
+    context: Schema.Attribute.JSON;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    hasScreenshot: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::observation.observation'
+    > &
+      Schema.Attribute.Private;
+    module: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    noteHtml: Schema.Attribute.Text;
+    noteText: Schema.Attribute.Text;
+    organization: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::organization.organization'
+    > &
+      Schema.Attribute.Required;
+    project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'> &
+      Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    reporterEmail: Schema.Attribute.Email & Schema.Attribute.Required;
+    reporterExternalId: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    reporterName: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    resolvedAt: Schema.Attribute.DateTime;
+    resolvedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    result: Schema.Attribute.Enumeration<['ok', 'observation']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'observation'>;
+    route: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
+      }>;
+    screenshot: Schema.Attribute.Text;
+    sourceApp: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    sourceOrigin: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 255;
+      }>;
+    status: Schema.Attribute.Enumeration<
+      ['pending', 'in_progress', 'resolved']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'pending'>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiOrganizationInvitationOrganizationInvitation
   extends Struct.CollectionTypeSchema {
   collectionName: 'organization_invitations';
@@ -1609,6 +1731,62 @@ export interface ApiPersonalNotePersonalNote
       Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
     title: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiProjectCanvasProjectCanvas
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'project_canvases';
+  info: {
+    displayName: 'Project Canvas';
+    pluralName: 'project-canvases';
+    singularName: 'project-canvas';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::project-canvas.project-canvas'
+    > &
+      Schema.Attribute.Private;
+    organization: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::organization.organization'
+    > &
+      Schema.Attribute.Required;
+    project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'> &
+      Schema.Attribute.Required;
+    projectKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Unique;
+    publishedAt: Schema.Attribute.DateTime;
+    revision: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 2147483647;
+          min: 1;
+        },
+        number
+      >;
+    state: Schema.Attribute.JSON & Schema.Attribute.Required;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -2043,6 +2221,65 @@ export interface ApiSprintSprint extends Struct.CollectionTypeSchema {
       'oneToMany',
       'api::test-plan.test-plan'
     >;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiStitchWireframeStitchWireframe
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'stitch_wireframes';
+  info: {
+    displayName: 'Private Stitch Wireframe';
+    pluralName: 'stitch-wireframes';
+    singularName: 'stitch-wireframe';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    activeKey: Schema.Attribute.String & Schema.Attribute.Private;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    imageDataUrl: Schema.Attribute.Text & Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::stitch-wireframe.stitch-wireframe'
+    > &
+      Schema.Attribute.Private;
+    metadata: Schema.Attribute.JSON & Schema.Attribute.Private;
+    organizationKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    ownerRun: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    projectKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    requestKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    startedAt: Schema.Attribute.DateTime &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    status: Schema.Attribute.Enumeration<
+      ['generating', 'completed', 'partial', 'error', 'uncertain']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -3188,12 +3425,15 @@ declare module '@strapi/strapi' {
       'api::jira-oauth-account.jira-oauth-account': ApiJiraOauthAccountJiraOauthAccount;
       'api::jira-oauth-session.jira-oauth-session': ApiJiraOauthSessionJiraOauthSession;
       'api::meeting-note.meeting-note': ApiMeetingNoteMeetingNote;
+      'api::observation-source.observation-source': ApiObservationSourceObservationSource;
+      'api::observation.observation': ApiObservationObservation;
       'api::organization-invitation.organization-invitation': ApiOrganizationInvitationOrganizationInvitation;
       'api::organization-membership.organization-membership': ApiOrganizationMembershipOrganizationMembership;
       'api::organization-role.organization-role': ApiOrganizationRoleOrganizationRole;
       'api::organization-usage.organization-usage': ApiOrganizationUsageOrganizationUsage;
       'api::organization.organization': ApiOrganizationOrganization;
       'api::personal-note.personal-note': ApiPersonalNotePersonalNote;
+      'api::project-canvas.project-canvas': ApiProjectCanvasProjectCanvas;
       'api::project-comment.project-comment': ApiProjectCommentProjectComment;
       'api::project-module.project-module': ApiProjectModuleProjectModule;
       'api::project-persona-role.project-persona-role': ApiProjectPersonaRoleProjectPersonaRole;
@@ -3202,6 +3442,7 @@ declare module '@strapi/strapi' {
       'api::project.project': ApiProjectProject;
       'api::public-uat-session.public-uat-session': ApiPublicUatSessionPublicUatSession;
       'api::sprint.sprint': ApiSprintSprint;
+      'api::stitch-wireframe.stitch-wireframe': ApiStitchWireframeStitchWireframe;
       'api::subscription-event.subscription-event': ApiSubscriptionEventSubscriptionEvent;
       'api::superadmin-audit-log.superadmin-audit-log': ApiSuperadminAuditLogSuperadminAuditLog;
       'api::test-case-template.test-case-template': ApiTestCaseTemplateTestCaseTemplate;

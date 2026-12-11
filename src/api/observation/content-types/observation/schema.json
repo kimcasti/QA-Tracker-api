@@ -1,0 +1,48 @@
+{
+  "kind": "collectionType",
+  "collectionName": "observations",
+  "info": {
+    "singularName": "observation",
+    "pluralName": "observations",
+    "displayName": "Observation"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reporterName": { "type": "string", "required": true, "maxLength": 120 },
+    "reporterEmail": { "type": "email", "required": true },
+    "reporterExternalId": { "type": "string", "maxLength": 120 },
+    "result": { "type": "enumeration", "enum": ["ok", "observation"], "required": true, "default": "observation" },
+    "category": { "type": "string", "maxLength": 40 },
+    "noteHtml": { "type": "text" },
+    "noteText": { "type": "text" },
+    "screenshot": { "type": "text" },
+    "hasScreenshot": { "type": "boolean", "default": false },
+    "context": { "type": "json" },
+    "route": { "type": "string", "maxLength": 500 },
+    "module": { "type": "string", "maxLength": 120 },
+    "sourceApp": { "type": "string", "maxLength": 120 },
+    "sourceOrigin": { "type": "string", "maxLength": 255 },
+    "status": { "type": "enumeration", "enum": ["pending", "in_progress", "resolved"], "required": true, "default": "pending" },
+    "conclusion": { "type": "text" },
+    "resolvedAt": { "type": "datetime" },
+    "resolvedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "project": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::project.project",
+      "required": true
+    },
+    "organization": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::organization.organization",
+      "required": true
+    }
+  }
+}

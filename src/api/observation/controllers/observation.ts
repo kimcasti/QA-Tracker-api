@@ -1,0 +1,99 @@
+import { factories } from '@strapi/strapi';
+import { errors } from '@strapi/utils';
+import tenantAccess from '../../../policies/tenant-access';
+import { READ_ROLES } from '../../../utils/access';
+import {
+  OBSERVATION_LIST_FIELDS, OBSERVATION_SOURCE_UID, OBSERVATION_UID,
+  buildObservationUpdate, generateIngestKey,
+} from '../../../utils/observation';
+
+const sourceShape = (row: any) => ({ ingestKey: row?.ingestKey ?? null, createdAt: row?.createdAt ?? null });
+
+function documentIdParam(ctx: any) {
+  // Core router actions (findOne/update) expose `params.id`; custom routes use `params.documentId`.
+  const id = ctx.params?.documentId ?? ctx.params?.id;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new errors.ValidationError('Invalid documentId.');
+  return id;
+}
+
+// Same flow as findScopedBugs: validate + sanitize the client query, then intersect the tenant
+// scope, then force the light field selection regardless of what the client asked for.
+export async function findScopedObservations(controller: any, ctx: any, strapiInstance: any = strapi) {
+  await controller.validateQuery(ctx);
+  const sanitizedQuery = await controller.sanitizeQuery(ctx);
+  const scopedContext = { ...ctx, query: sanitizedQuery };
+  await tenantAccess(scopedContext, { contentTypeUid: OBSERVATION_UID, allowedRoles: READ_ROLES }, { strapi: strapiInstance });
+  const query = { ...scopedContext.query, fields: OBSERVATION_LIST_FIELDS, populate: {} };
+  const { results, pagination } = await strapiInstance.service(OBSERVATION_UID).find(query);
+  const sanitizedResults = await controller.sanitizeOutput(results, ctx);
+  return controller.transformResponse(sanitizedResults, { pagination });
+}
+
+export default factories.createCoreController(OBSERVATION_UID as any, () => ({
+  async find(ctx) {
+    return findScopedObservations(this, ctx);
+  },
+
+  async findOne(ctx) {
+    const documentId = documentIdParam(ctx);
+    // Route policy already authorized the entity's tenant/project. Built explicitly (no relation
+    // sanitizer) so resolvedBy is exposed with username only, never email.
+    const entity = await strapi.documents(OBSERVATION_UID as any).findOne({
+      documentId,
+      populate: { resolvedBy: { fields: ['username'] } },
+    });
+    if (!entity) throw new errors.NotFoundError('Observation not found.');
+    ctx.body = { data: entity, meta: {} };
+  },
+
+  async update(ctx) {
+    const userId = ctx.state.user?.id;
+    if (!userId) throw new errors.UnauthorizedError('Authentication is required.');
+    const documentId = documentIdParam(ctx);
+    const data = buildObservationUpdate(ctx.request.body?.data, userId);
+    const updated = await strapi.documents(OBSERVATION_UID as any).update({
+      documentId,
+      data: data as any,
+      fields: [...OBSERVATION_LIST_FIELDS, 'conclusion'],
+      populate: { resolvedBy: { fields: ['username'] } },
+    });
+    if (!updated) throw new errors.NotFoundError('Observation not found.');
+    ctx.body = { data: updated, meta: {} };
+  },
+
+  async submit(ctx) {
+    const source = ctx.state.observationSource;
+    if (!source) throw new errors.UnauthorizedError('Invalid ingest key.');
+    const created = await strapi.service(OBSERVATION_UID as any).createFromWidget(source, ctx.request.body?.data);
+    ctx.status = 201;
+    ctx.body = { data: { documentId: created.documentId, createdAt: created.createdAt } };
+  },
+
+  async getSource(ctx) {
+    const projectDocumentId = documentIdParam(ctx);
+    const row = await strapi.documents(OBSERVATION_SOURCE_UID as any).findFirst({
+      filters: { project: { documentId: { $eq: projectDocumentId } } },
+      sort: ['createdAt:desc'],
+    });
+    ctx.set('Cache-Control', 'no-store');
+    ctx.body = { data: sourceShape(row) };
+  },
+
+  // Creates the key, or rotates it: the new row is created first, then older rows are removed,
+  // so the previous key stops working. DECISION: rotation replaces the row (fresh createdAt).
+  async rotateSource(ctx) {
+    const projectDocumentId = documentIdParam(ctx);
+    const project = await strapi.documents('api::project.project').findOne({
+      documentId: projectDocumentId, populate: { organization: { fields: ['documentId'] } },
+    });
+    if (!project?.organization?.documentId) throw new errors.NotFoundError('Project not found.');
+    const sources = strapi.documents(OBSERVATION_SOURCE_UID as any);
+    const previous = await sources.findMany({ filters: { project: { documentId: { $eq: projectDocumentId } } } });
+    const created = await sources.create({
+      data: { ingestKey: generateIngestKey(), project: projectDocumentId, organization: project.organization.documentId } as any,
+    });
+    for (const row of previous) await sources.delete({ documentId: row.documentId });
+    ctx.set('Cache-Control', 'no-store');
+    ctx.body = { data: sourceShape(created) };
+  },
+}));

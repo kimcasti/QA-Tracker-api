@@ -1,0 +1,27 @@
+{
+  "kind": "collectionType",
+  "collectionName": "observation_sources",
+  "info": {
+    "singularName": "observation-source",
+    "pluralName": "observation-sources",
+    "displayName": "Observation Source"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "ingestKey": { "type": "string", "required": true, "unique": true, "private": true },
+    "project": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::project.project",
+      "required": true
+    },
+    "organization": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::organization.organization",
+      "required": true
+    }
+  }
+}

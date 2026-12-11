@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createIngestKeyPolicy } from './ingest-key';
+import { createRateLimiter } from '../../../utils/rate-limit';
+
+const KEY = `qao_${'a1'.repeat(24)}`;
+const origins = () => ({ clientUrls: ['http://localhost:3000'], widgetOrigins: ['https://app.ejemplo.com'] });
+
+function setup(source: any = { project: { documentId: 'p1' }, organization: { documentId: 'o1' } }) {
+  const queries: any[] = [];
+  const strapi = { documents: (uid: string) => ({ findFirst: async (query: any) => { queries.push([uid, query]); return query.filters.ingestKey.$eq === KEY ? source : null; } }) };
+  const policy = createIngestKeyPolicy({ getOrigins: origins, allow: createRateLimiter({ max: 10, windowMs: 60_000 }) });
+  const ctx = (headers: Record<string, string>, ip = '1.1.1.1'): any => ({ request: { headers, ip }, state: {} });
+  return { strapi, policy, ctx, queries };
+}
+
+test('malformed or unknown keys are unauthorized (and malformed ones never hit the database)', async () => {
+  const { strapi, policy, ctx, queries } = setup();
+  for (const authorization of [undefined, 'Bearer', 'Bearer nope', `Bearer qao_${'g'.repeat(48)}`, `Basic ${KEY}`, `Bearer qao_${'a'.repeat(47)}`]) {
+    await assert.rejects(() => policy(ctx({ ...(authorization ? { authorization } : {}), origin: 'https://app.ejemplo.com' }), {}, { strapi }), { name: 'UnauthorizedError' });
+  }
+  assert.equal(queries.length, 0);
+  const unknown = `qao_${'b2'.repeat(24)}`;
+  await assert.rejects(() => policy(ctx({ authorization: `Bearer ${unknown}`, origin: 'https://app.ejemplo.com' }), {}, { strapi }), { name: 'UnauthorizedError' });
+});
+
+test('a source without a project is unauthorized', async () => {
+  const { strapi, policy, ctx } = setup({ project: null, organization: { documentId: 'o1' } });
+  await assert.rejects(() => policy(ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' }), {}, { strapi }), { name: 'UnauthorizedError' });
+});
+
+test('missing or disallowed Origin is forbidden', async () => {
+  const { strapi, policy, ctx } = setup();
+  for (const origin of [undefined, 'https://evil.example', 'null']) {
+    await assert.rejects(() => policy(ctx({ authorization: `Bearer ${KEY}`, ...(origin ? { origin } : {}) }), {}, { strapi }), { name: 'ForbiddenError' });
+  }
+});
+
+test('an allowed origin passes and the verified scope is stored in ctx.state', async () => {
+  const { strapi, policy, ctx, queries } = setup();
+  const c = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' });
+  assert.equal(await policy(c, {}, { strapi }), true);
+  assert.deepEqual(c.state.observationSource, { projectDocumentId: 'p1', organizationDocumentId: 'o1', origin: 'https://app.ejemplo.com' });
+  assert.equal(queries[0][0], 'api::observation-source.observation-source');
+});
+
+test('the 11th request per minute for the same ip and key is rate limited', async () => {
+  const { strapi, policy, ctx } = setup();
+  const headers = { authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' };
+  for (let i = 0; i < 10; i++) await policy(ctx(headers), {}, { strapi });
+  await assert.rejects(() => policy(ctx(headers), {}, { strapi }), { name: 'RateLimitError' });
+  await policy(ctx(headers, '2.2.2.2'), {}, { strapi });
+});
