@@ -370,6 +370,12 @@ function mapPublicSessionResponse(session: any) {
           tester: testRun.tester || '',
           environment: testRun.environment || null,
           buildVersion: testRun.buildVersion || null,
+          browser: testRun.browser || null,
+          deviceType: testRun.deviceType || null,
+          operatingSystem: testRun.operatingSystem || null,
+          browserVersion: testRun.browserVersion || null,
+          osVersion: testRun.osVersion || null,
+          resolution: testRun.resolution || null,
           sprint: testRun.sprint
             ? {
                 documentId: testRun.sprint.documentId,

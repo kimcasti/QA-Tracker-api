@@ -113,6 +113,36 @@ test('activation still issues HMAC token/hash; public read rejects tampering, ex
   }
 });
 
+const executionEnvironment = {
+  browser: 'chrome', deviceType: 'desktop', operatingSystem: 'windows',
+  browserVersion: '126.0', osVersion: '11', resolution: '1920x1080',
+};
+for (const [label, extra, expected] of [
+  ['with execution environment', executionEnvironment, executionEnvironment],
+  ['without execution environment', {}, { browser: null, deviceType: null, operatingSystem: null, browserVersion: null, osVersion: null, resolution: null }],
+] as const) {
+  test(`public read exposes execution environment fields (${label})`, async () => {
+    const oldSecret = process.env.PUBLIC_UAT_TOKEN_SECRET;
+    process.env.PUBLIC_UAT_TOKEN_SECRET = 'synthetic-secret-used-only-in-unit-tests';
+    const f = fixture(null);
+    const oldStrapi = (globalThis as any).strapi;
+    try {
+      await activate(f);
+      const token = f.ctx.body.data.token;
+      (globalThis as any).strapi = f.strapi;
+      Object.assign(run, extra);
+      const publicCtx = { params: { token }, body: undefined as any };
+      await f.controller.publicSession(publicCtx);
+      const body = publicCtx.body.data.testRun;
+      for (const [key, value] of Object.entries(expected)) assert.equal(body[key], value, key);
+    } finally {
+      for (const key of Object.keys(executionEnvironment)) delete (run as any)[key];
+      (globalThis as any).strapi = oldStrapi;
+      if (oldSecret === undefined) delete process.env.PUBLIC_UAT_TOKEN_SECRET; else process.env.PUBLIC_UAT_TOKEN_SECRET = oldSecret;
+    }
+  });
+}
+
 for (const existing of [false, true]) {
   test(`activate rejects participant from another project in same tenant (existing=${existing})`, async () => {
     const f = fixture({ documentId: 'other-project-person', organization: run.organization, sourceProject: { documentId: 'project-b' } }, existing);
