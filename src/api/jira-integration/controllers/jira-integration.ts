@@ -13,7 +13,8 @@ async function projectContext(ctx, configure = false) {
   }) as any;
   if (!project?.organization?.documentId) throw new errors.NotFoundError('Proyecto no encontrado.');
   const memberships = await getUserMemberships(strapi, userId);
-  assertJiraProjectMembership(memberships, project.organization.documentId, configure ? ADMIN_ROLES : ENGINEERING_ROLES);
+  assertJiraProjectMembership(memberships, project.organization.documentId, configure ? ADMIN_ROLES : ENGINEERING_ROLES,
+    configure ? 'Tu rol en esta organización no permite configurar el destino de Jira.' : 'Tu rol en esta organización no permite crear reportes en Jira.');
   const savedConnection = await strapi.db.query('api::jira-connection.jira-connection' as any).findOne({ where: { projectId: project.documentId, organizationId: project.organization.documentId } });
   project.jiraIntegration = savedConnection?.destination || null;
   return { userId, project };
@@ -25,7 +26,7 @@ async function context(ctx, configure = false) {
 }
 
 function connection(credentials) {
-  if (!credentials) throw new errors.ValidationError('Conecta tu cuenta en Configuración → Integraciones → Jira.');
+  if (!credentials) throw new errors.ValidationError('Conecta tu cuenta de Jira en Mis integraciones (menú de usuario) para continuar.');
   return jiraClient(credentials);
 }
 
@@ -57,7 +58,8 @@ async function prepareIssue(ctx: any, exploratoryRun?: any, resolvedCredentials?
       : await context(ctx);
     const client = connection(credentials);
     const destination = project.jiraIntegration;
-    if (!destination || destination.site !== credentials.site) throw new errors.ValidationError('Configura el destino de Jira del proyecto y verifica que coincida con el sitio de tu cuenta.');
+    if (!destination) throw new errors.ValidationError('Este proyecto aún no tiene destino de Jira. Pide a un propietario o QA Lead que lo configure.');
+    if (destination.site !== credentials.site) throw new errors.ValidationError(`Tu cuenta de Jira está conectada a otro sitio. Este proyecto envía a ${destination.site}; reconecta tu cuenta con ese sitio en Mis integraciones.`);
     const payload = ctx.request.body?.data || {};
     const title = String(payload.title || '').trim();
     if (!title || title.length > 255) throw new errors.ValidationError('El título es obligatorio y admite hasta 255 caracteres.');

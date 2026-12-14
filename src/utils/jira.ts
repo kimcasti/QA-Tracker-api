@@ -76,8 +76,8 @@ export function jiraAttachment(value?: string) {
   return { bytes, mime: match[1], extension: match[1].split('/')[1] };
 }
 
-export function assertJiraProjectMembership(memberships: any[], organizationId: string, roles: readonly string[]) {
+export function assertJiraProjectMembership(memberships: any[], organizationId: string, roles: readonly string[], message = 'Tu rol en esta organización no permite gestionar esta conexión de Jira.') {
   if (!memberships.some(m => m.isActive && m.organization?.documentId === organizationId && m.organization?.status === 'active' && roles.includes(m.organizationRole?.code))) {
-    throw new errors.ForbiddenError('Tu rol en esta organización no permite gestionar esta conexión de Jira.');
+    throw new errors.ForbiddenError(message);
   }
 }
