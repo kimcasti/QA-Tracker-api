@@ -3,22 +3,24 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import middlewareConfig from '../../config/middlewares';
 import {
-  OBSERVATION_CONFIG_PATH, OBSERVATION_INGEST_PATH, getWidgetOrigins, isIngestOriginAllowed, normalizeOrigin, resolveCorsOrigins,
+  OBSERVATION_CONFIG_PATH, OBSERVATION_INGEST_PATH, getWidgetOrigins, isIngestOriginAllowed, isOpenCorsPath, normalizeOrigin, resolveCorsOrigins,
 } from './observation-origins';
 
 const client = ['http://localhost:3000'];
 const widget = ['https://app.ejemplo.com/', ' HTTPS://Otra.example.com '];
 
-test('resolveCorsOrigins returns the union only for the exact widget routes (submit and config)', () => {
+test('resolveCorsOrigins: submit gets the list, config is open to any origin, others are unchanged', () => {
   assert.equal(OBSERVATION_CONFIG_PATH, '/api/observation-widget/config');
-  for (const widgetPath of [OBSERVATION_INGEST_PATH, OBSERVATION_CONFIG_PATH]) {
-    assert.deepEqual(resolveCorsOrigins(widgetPath, client, widget),
-      ['http://localhost:3000', 'https://app.ejemplo.com', 'https://otra.example.com']);
-  }
+  assert.deepEqual(resolveCorsOrigins(OBSERVATION_INGEST_PATH, client, widget),
+    ['http://localhost:3000', 'https://app.ejemplo.com', 'https://otra.example.com']);
+  assert.deepEqual(resolveCorsOrigins(OBSERVATION_CONFIG_PATH, client, widget), ['*']);
   for (const path of ['/api/bugs', '/api/observations', '/api/observation-widget/otra', '/api/observation-widget', '/api/observation-widget/config/',
-    '/api/observation-widget/submit/', '/api/observation-widget/submit/x', '/api/observation-widget/config/x', '/']) {
-    assert.deepEqual(resolveCorsOrigins(path, client, widget), client);
+    '/api/observation-widget/config/x', '/api/observation-widget/configx', '/api/observation-widget/config?x=1', '/API/observation-widget/config',
+    '/api/observation-widget/submit/', '/api/observation-widget/submit/x', '/']) {
+    assert.deepEqual(resolveCorsOrigins(path, client, widget), client, path);
+    assert.equal(isOpenCorsPath(path), false, path);
   }
+  assert.equal(isOpenCorsPath(OBSERVATION_CONFIG_PATH), true);
 });
 
 test('widget origins are normalized and wildcards are discarded', () => {
@@ -32,6 +34,8 @@ test('server-side origin check uses the same list as CORS', () => {
   assert.equal(isIngestOriginAllowed('https://app.ejemplo.com', client, widget), true);
   assert.equal(isIngestOriginAllowed('https://evil.example', client, widget), false);
   assert.equal(isIngestOriginAllowed('', client, widget), false);
+  // the server-side decision (403) does not depend on the open CORS of config
+  assert.equal(isIngestOriginAllowed('https://no-permitido.example', client, widget), false);
   assert.equal(isIngestOriginAllowed(undefined, client, widget), false);
 });
 
@@ -46,11 +50,18 @@ test('strapi::cors origin is a per-request function scoped to the ingest route',
   const { matchOrigin } = require(resolve(process.cwd(), 'node_modules/@strapi/core/dist/middlewares/cors.js'));
   assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path: OBSERVATION_INGEST_PATH }), 'https://app.ejemplo.com');
   assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path: '/api/projects' }), '');
-  assert.deepEqual(cors.config.origin({ path: OBSERVATION_CONFIG_PATH }), ['http://localhost:3000', 'https://app.ejemplo.com']);
-  for (const path of ['/api/observation-widget/otra', '/api/observations']) {
+  assert.deepEqual(cors.config.origin({ path: OBSERVATION_CONFIG_PATH }), ['*']);
+  for (const path of ['/api/observation-widget/otra', '/api/observations', '/api/observation-widget/config/x']) {
     assert.deepEqual(cors.config.origin({ path }), ['http://localhost:3000']);
     assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path }), '');
   }
-  assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path: OBSERVATION_CONFIG_PATH }), 'https://app.ejemplo.com');
-  assert.equal(cors.config.credentials, true);
+  // config: any origin is echoed (listed or not); submit stays closed to unlisted origins
+  for (const origin of ['https://app.ejemplo.com', 'https://no-permitido.example']) {
+    assert.equal(await matchOrigin(origin, cors.config.origin, { path: OBSERVATION_CONFIG_PATH }), origin);
+  }
+  assert.equal(await matchOrigin('https://no-permitido.example', cors.config.origin, { path: OBSERVATION_INGEST_PATH }), '');
+  // credentials: never on config, still on every other route
+  assert.equal(cors.config.credentials({ path: OBSERVATION_CONFIG_PATH }), false);
+  assert.equal(cors.config.credentials({ path: OBSERVATION_INGEST_PATH }), true);
+  assert.equal(cors.config.credentials({ path: '/api/projects' }), true);
 });

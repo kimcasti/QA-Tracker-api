@@ -1,5 +1,5 @@
 import type { Core } from '@strapi/strapi';
-import { getWidgetOrigins, resolveCorsOrigins } from '../src/utils/observation-origins';
+import { getWidgetOrigins, isOpenCorsPath, resolveCorsOrigins } from '../src/utils/observation-origins';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewares => {
   const clientUrls = env.array('CLIENT_URLS', ['http://localhost:3000']);
@@ -19,7 +19,9 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
         origin: (ctx: { path: string }) => resolveCorsOrigins(ctx.path, clientUrls, widgetOrigins),
         headers: ['Content-Type', 'Authorization', 'Origin', 'Accept', 'X-Invitation-Token'],
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-        credentials: true,
+        // The config route is open to any origin, so it must never allow credentials
+        // (koa-cors accepts a function(ctx) here; strapi::cors passes it through untouched).
+        credentials: (ctx: { path: string }) => !isOpenCorsPath(ctx.path),
       },
     },
     'strapi::poweredBy',

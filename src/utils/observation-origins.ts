@@ -3,8 +3,6 @@
 
 export const OBSERVATION_INGEST_PATH = '/api/observation-widget/submit';
 export const OBSERVATION_CONFIG_PATH = '/api/observation-widget/config';
-// Exact paths (and their OPTIONS preflight) that receive the widget origins.
-export const OBSERVATION_WIDGET_PATHS: readonly string[] = [OBSERVATION_INGEST_PATH, OBSERVATION_CONFIG_PATH];
 
 type EnvLike = { array: (key: string, defaultValue?: string[]) => string[] };
 
@@ -28,11 +26,24 @@ export function getWidgetOrigins(env: EnvLike): string[] {
   return normalizeOriginList(env.array('OBSERVATION_WIDGET_ORIGINS', []));
 }
 
-// Only the widget routes (ingest + config, and their OPTIONS preflight, same path) get the widget origins.
-// Every other route keeps the QA Tracker client origins only.
+// GET /api/observation-widget/config is readable cross-origin from ANY origin (exact path match,
+// no prefix). The widget script asks it on page load to decide whether to show its button, and it
+// must tell "401/403" apart from "network down": without CORS headers the browser hides the status.
+// This is safe because the endpoint still requires a valid key + an allowed Origin (the ingest-key
+// policy decides 200/401/403 exactly as before, unauthorized origins never get `recordingEnabled`);
+// CORS only lets the browser read "this key+origin pair is not valid". Rate limit (120/min per
+// IP+key) still applies. It is served without credentials (see config/middlewares.ts).
+export function isOpenCorsPath(path: string): boolean {
+  return path === OBSERVATION_CONFIG_PATH;
+}
+
+// Submit gets the widget origins (and its OPTIONS preflight, same path); config is open to any
+// origin (see above). Every other route keeps the QA Tracker client origins only.
 export function resolveCorsOrigins(path: string, clientUrls: string[], widgetOrigins: string[]): string[] {
   const client = normalizeOriginList(clientUrls);
-  if (!OBSERVATION_WIDGET_PATHS.includes(path)) return client;
+  // '*' is only returned here on purpose; strapi::cors then echoes the requesting origin.
+  if (isOpenCorsPath(path)) return ['*'];
+  if (path !== OBSERVATION_INGEST_PATH) return client;
   return normalizeOriginList([...client, ...widgetOrigins]);
 }
 
