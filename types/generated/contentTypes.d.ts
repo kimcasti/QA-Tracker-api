@@ -1348,6 +1348,8 @@ export interface ApiObservationSourceObservationSource
     project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'> &
       Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
+    recordingEnabled: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1374,6 +1376,7 @@ export interface ApiObservationObservation extends Struct.CollectionTypeSchema {
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    hasRecording: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     hasScreenshot: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
@@ -1395,6 +1398,7 @@ export interface ApiObservationObservation extends Struct.CollectionTypeSchema {
     project: Schema.Attribute.Relation<'manyToOne', 'api::project.project'> &
       Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
+    recording: Schema.Attribute.Text;
     reporterEmail: Schema.Attribute.Email & Schema.Attribute.Required;
     reporterExternalId: Schema.Attribute.String &
       Schema.Attribute.SetMinMaxLength<{

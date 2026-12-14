@@ -11,12 +11,13 @@ export const INGEST_KEY_PATTERN = /^qao_[a-f0-9]{48}$/;
 
 // Light fields the list endpoint always returns (never screenshot / noteHtml / context).
 export const OBSERVATION_LIST_FIELDS = [
-  'reporterName', 'reporterEmail', 'result', 'category', 'noteText', 'hasScreenshot', 'route',
+  'reporterName', 'reporterEmail', 'result', 'category', 'noteText', 'hasScreenshot', 'hasRecording', 'route',
   'module', 'sourceApp', 'status', 'createdAt', 'updatedAt', 'resolvedAt',
 ];
 
 const MAX_NOTE_HTML = 2_000_000;
 const MAX_SCREENSHOT = 2_800_000;
+const MAX_RECORDING = 2_000_000;
 const MAX_CONTEXT_BYTES = 16 * 1024;
 const MAX_CONCLUSION = 5000;
 const SENSITIVE_KEY = /(token|secret|password|passwd|pwd|auth|session|apikey|api_key|key|code|otp|jwt|signature|sig)/i;
@@ -138,7 +139,16 @@ export function htmlToPlainText(html: string, max = 500) {
   return text.slice(0, max);
 }
 
-export function normalizeObservationPayload(data: unknown) {
+// The declared video type must match the real container: WebM/Matroska starts with the EBML magic
+// 1A 45 DF A3, MP4 has an `ftyp` box at bytes 4-7. Only the first 12 bytes are decoded.
+function recordingSignatureMatches(type: string, dataUrl: string) {
+  const comma = dataUrl.indexOf(',');
+  const head = Buffer.from(dataUrl.slice(comma + 1, comma + 1 + 16), 'base64');
+  if (type === 'webm') return head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+  return head.length >= 8 && head.subarray(4, 8).toString('latin1') === 'ftyp';
+}
+
+export function normalizeObservationPayload(data: unknown, options: { recordingEnabled?: boolean } = {}) {
   if (!isPlainObject(data)) throw invalid('Observation data is required.');
 
   const reporterName = clean(data.reporterName, 10_000);
@@ -185,13 +195,27 @@ export function normalizeObservationPayload(data: unknown) {
     screenshot = data.screenshot;
   }
 
+  // The recording is stored like the screenshot (data URL in a text column). It is mutually
+  // exclusive with the screenshot and does not replace the note. Whether the project allows it is
+  // decided by the server (observation-source.recordingEnabled), never by the client.
+  let recording: string | null = null;
+  if (data.recording !== undefined && data.recording !== null && data.recording !== '') {
+    if (options.recordingEnabled !== true) throw invalid('Screen recording is not enabled for this project.');
+    if (typeof data.recording !== 'string' || data.recording.length > MAX_RECORDING) throw invalid('recording is too large or invalid.');
+    const match = /^data:video\/(webm|mp4);base64,[A-Za-z0-9+/=]+$/.exec(data.recording);
+    if (!match) throw invalid('recording must be a webm or mp4 data URL.');
+    if (!recordingSignatureMatches(match[1], data.recording)) throw invalid('recording content does not match its declared type.');
+    if (screenshot !== null) throw invalid('recording and screenshot cannot be sent together.');
+    recording = data.recording;
+  }
+
   const context = data.context === undefined || data.context === null ? null : sanitizeObservationContext(data.context);
   const page = (context?.page ?? {}) as { path?: string; module?: string };
   const app = (context?.app ?? {}) as { name?: string };
 
   return {
     reporterName, reporterEmail: email, reporterExternalId, result, category,
-    noteHtml, noteText, screenshot, hasScreenshot: screenshot !== null, context,
+    noteHtml, noteText, screenshot, hasScreenshot: screenshot !== null, recording, hasRecording: recording !== null, context,
     route: page.path ? page.path.slice(0, 500) : null,
     module: page.module ? page.module.slice(0, 120) : null,
     sourceApp: app.name ? app.name.slice(0, 120) : null,

@@ -2,6 +2,9 @@
 // config/middlewares.ts (CORS) and the ingest-key policy (server-side Origin check).
 
 export const OBSERVATION_INGEST_PATH = '/api/observation-widget/submit';
+export const OBSERVATION_CONFIG_PATH = '/api/observation-widget/config';
+// Exact paths (and their OPTIONS preflight) that receive the widget origins.
+export const OBSERVATION_WIDGET_PATHS: readonly string[] = [OBSERVATION_INGEST_PATH, OBSERVATION_CONFIG_PATH];
 
 type EnvLike = { array: (key: string, defaultValue?: string[]) => string[] };
 
@@ -25,11 +28,11 @@ export function getWidgetOrigins(env: EnvLike): string[] {
   return normalizeOriginList(env.array('OBSERVATION_WIDGET_ORIGINS', []));
 }
 
-// Only the ingest route (and its OPTIONS preflight, same path) gets the widget origins.
+// Only the widget routes (ingest + config, and their OPTIONS preflight, same path) get the widget origins.
 // Every other route keeps the QA Tracker client origins only.
 export function resolveCorsOrigins(path: string, clientUrls: string[], widgetOrigins: string[]): string[] {
   const client = normalizeOriginList(clientUrls);
-  if (path !== OBSERVATION_INGEST_PATH) return client;
+  if (!OBSERVATION_WIDGET_PATHS.includes(path)) return client;
   return normalizeOriginList([...client, ...widgetOrigins]);
 }
 

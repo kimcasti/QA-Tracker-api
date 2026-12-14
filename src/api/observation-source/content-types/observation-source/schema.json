@@ -11,6 +11,7 @@
   },
   "attributes": {
     "ingestKey": { "type": "string", "required": true, "unique": true, "private": true },
+    "recordingEnabled": { "type": "boolean", "default": false, "required": false },
     "project": {
       "type": "relation",
       "relation": "manyToOne",

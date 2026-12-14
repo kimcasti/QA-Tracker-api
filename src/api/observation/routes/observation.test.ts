@@ -40,7 +40,13 @@ test('widget key routes are authenticated, project-scoped and admin-only; ingest
   assert.deepEqual(submit.config.policies, ['api::observation.ingest-key']);
   assert.equal(exposed('api::observation.observation.submit'), false);
 
-  for (const [handler, method] of [['observation.getSource', 'GET'], ['observation.rotateSource', 'POST']]) {
+  const config: any = byHandler['observation.widgetConfig'];
+  assert.deepEqual([config.method, config.path], ['GET', '/observation-widget/config']);
+  assert.equal(config.config.auth, false);
+  assert.deepEqual(config.config.policies, [{ name: 'api::observation.ingest-key', config: { bucket: 'config' } }]);
+  assert.equal(exposed('api::observation.observation.widgetConfig'), false);
+
+  for (const [handler, method] of [['observation.getSource', 'GET'], ['observation.updateSource', 'PUT'], ['observation.rotateSource', 'POST']]) {
     const route: any = byHandler[handler];
     assert.deepEqual([route.method, route.path], [method, '/projects/:documentId/observation-source']);
     assert.notEqual(route.config.auth, false);
@@ -59,6 +65,8 @@ test('schemas: observation and source follow the required shape', () => {
   assert.equal(observation.attributes.organization.required, true);
   assert.equal(observation.attributes.status.default, 'pending');
   assert.deepEqual(observation.attributes.result.enum, ['ok', 'observation']);
+  assert.deepEqual([observation.attributes.recording.type, observation.attributes.hasRecording.type, observation.attributes.hasRecording.default], ['text', 'boolean', false]);
+  assert.deepEqual([source.attributes.recordingEnabled.type, source.attributes.recordingEnabled.default, source.attributes.recordingEnabled.required], ['boolean', false, false]);
   assert.equal(source.attributes.ingestKey.private, true);
   assert.equal(source.attributes.ingestKey.unique, true);
   assert.equal(source.attributes.project.required, true);

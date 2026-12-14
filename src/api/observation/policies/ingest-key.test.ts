@@ -9,7 +9,7 @@ const origins = () => ({ clientUrls: ['http://localhost:3000'], widgetOrigins: [
 function setup(source: any = { project: { documentId: 'p1' }, organization: { documentId: 'o1' } }) {
   const queries: any[] = [];
   const strapi = { documents: (uid: string) => ({ findFirst: async (query: any) => { queries.push([uid, query]); return query.filters.ingestKey.$eq === KEY ? source : null; } }) };
-  const policy = createIngestKeyPolicy({ getOrigins: origins, allow: createRateLimiter({ max: 10, windowMs: 60_000 }) });
+  const policy = createIngestKeyPolicy({ getOrigins: origins, allow: createRateLimiter({ max: 10, windowMs: 60_000 }), allowConfig: createRateLimiter({ max: 3, windowMs: 60_000 }) });
   const ctx = (headers: Record<string, string>, ip = '1.1.1.1'): any => ({ request: { headers, ip }, state: {} });
   return { strapi, policy, ctx, queries };
 }
@@ -40,7 +40,7 @@ test('an allowed origin passes and the verified scope is stored in ctx.state', a
   const { strapi, policy, ctx, queries } = setup();
   const c = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' });
   assert.equal(await policy(c, {}, { strapi }), true);
-  assert.deepEqual(c.state.observationSource, { projectDocumentId: 'p1', organizationDocumentId: 'o1', origin: 'https://app.ejemplo.com' });
+  assert.deepEqual(c.state.observationSource, { projectDocumentId: 'p1', organizationDocumentId: 'o1', origin: 'https://app.ejemplo.com', recordingEnabled: false });
   assert.equal(queries[0][0], 'api::observation-source.observation-source');
 });
 
@@ -50,4 +50,32 @@ test('the 11th request per minute for the same ip and key is rate limited', asyn
   for (let i = 0; i < 10; i++) await policy(ctx(headers), {}, { strapi });
   await assert.rejects(() => policy(ctx(headers), {}, { strapi }), { name: 'RateLimitError' });
   await policy(ctx(headers, '2.2.2.2'), {}, { strapi });
+});
+
+test('recordingEnabled in ctx.state is true only when the source stores exactly true', async () => {
+  for (const [stored, expected] of [[true, true], [false, false], [undefined, false], [null, false], ['true', false]] as const) {
+    const { strapi, policy, ctx } = setup({ project: { documentId: 'p1' }, organization: { documentId: 'o1' }, recordingEnabled: stored });
+    const c = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' });
+    await policy(c, {}, { strapi });
+    assert.equal(c.state.observationSource.recordingEnabled, expected);
+  }
+});
+
+test('config requests use their own bucket: neither exhausts the other and the 429 text is neutral', async () => {
+  const { strapi, policy, ctx } = setup();
+  const headers = { authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' };
+  const cfg = { bucket: 'config' };
+  for (let i = 0; i < 3; i++) await policy(ctx(headers), cfg, { strapi });
+  await assert.rejects(() => policy(ctx(headers), cfg, { strapi }), (error: any) => error.name === 'RateLimitError' && !/observations/.test(error.message));
+  // submit still has its full quota
+  for (let i = 0; i < 10; i++) await policy(ctx(headers), {}, { strapi });
+  await assert.rejects(() => policy(ctx(headers), {}, { strapi }), (error: any) => error.name === 'RateLimitError' && /observations/.test(error.message));
+});
+
+test('exhausting submit does not block config', async () => {
+  const { strapi, policy, ctx } = setup();
+  const headers = { authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' };
+  for (let i = 0; i < 10; i++) await policy(ctx(headers), {}, { strapi });
+  await assert.rejects(() => policy(ctx(headers), {}, { strapi }), { name: 'RateLimitError' });
+  assert.equal(await policy(ctx(headers), { bucket: 'config' }, { strapi }), true);
 });

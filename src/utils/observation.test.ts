@@ -133,3 +133,71 @@ test('update rule: resolved requires a conclusion and stamps resolvedAt/resolved
   assert.deepEqual(buildObservationUpdate({ status: 'in_progress', conclusion: 'nota' }, 7, now),
     { status: 'in_progress', conclusion: 'nota', resolvedAt: null, resolvedBy: null });
 });
+
+// Real container headers: EBML magic for webm, `....ftyp` for mp4.
+const webm = `data:video/webm;base64,${Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8]).toString('base64')}`;
+const mp4 = `data:video/mp4;base64,${Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]).toString('base64')}`;
+const enabled = { recordingEnabled: true };
+
+test('a valid webm or mp4 recording is stored with hasRecording when the project enables it', () => {
+  for (const recording of [webm, mp4]) {
+    const out = normalizeObservationPayload(valid({ recording }), enabled);
+    assert.equal(out.recording, recording);
+    assert.equal(out.hasRecording, true);
+  }
+});
+
+test('empty, null or missing recording means no recording (even when disabled)', () => {
+  for (const recording of [undefined, null, '']) {
+    for (const options of [{}, enabled]) {
+      const out = normalizeObservationPayload(valid({ recording }), options);
+      assert.equal(out.recording, null);
+      assert.equal(out.hasRecording, false);
+    }
+  }
+});
+
+test('recording is rejected when the project has not enabled it', () => {
+  assert.throws(() => normalizeObservationPayload(valid({ recording: webm })), /Screen recording is not enabled for this project\./);
+  assert.throws(() => normalizeObservationPayload(valid({ recording: webm }), { recordingEnabled: false }), /not enabled/);
+  assert.throws(() => normalizeObservationPayload(valid({ recording: webm }), { recordingEnabled: 'true' as any }), /not enabled/);
+});
+
+test('recording only accepts exact webm/mp4 data URLs, a matching signature and a bounded size', () => {
+  const b64 = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8]).toString('base64');
+  for (const recording of [
+    `data:video/quicktime;base64,${b64}`, `data:image/png;base64,${b64}`, `data:video/webm;codecs=vp8;base64,${b64}`,
+    `data:video/webm;codecs=vp9,opus;base64,${b64}`, 'https://x.test/a.webm', `data:video/webm;base64,${b64}!`, 123,
+  ]) {
+    assert.throws(() => normalizeObservationPayload(valid({ recording }), enabled), /recording/);
+  }
+  // declared type does not match the bytes
+  assert.throws(() => normalizeObservationPayload(valid({ recording: webm.replace('video/webm', 'video/mp4') }), enabled), /does not match/);
+  assert.throws(() => normalizeObservationPayload(valid({ recording: mp4.replace('video/mp4', 'video/webm') }), enabled), /does not match/);
+  assert.throws(() => normalizeObservationPayload(valid({ recording: `data:video/webm;base64,${Buffer.from('hello world!!').toString('base64')}` }), enabled), /does not match/);
+  assert.throws(() => normalizeObservationPayload(valid({ recording: 'data:video/webm;base64,AAAA' }), enabled), /does not match/);
+  // length: the limit is on the whole data URL string
+  const big = `${webm}${'A'.repeat(2_000_000)}`;
+  assert.throws(() => normalizeObservationPayload(valid({ recording: big }), enabled), /too large/);
+  const edge = webm + 'A'.repeat(2_000_000 - webm.length);
+  assert.equal(edge.length, 2_000_000);
+  assert.doesNotThrow(() => normalizeObservationPayload(valid({ recording: edge }), enabled));
+});
+
+test('recording and screenshot are mutually exclusive and the recording does not replace the note', () => {
+  assert.throws(() => normalizeObservationPayload(valid({ recording: webm, screenshot: 'data:image/png;base64,iVBORw0KGgo=' }), enabled), /cannot be sent together/);
+  assert.throws(() => normalizeObservationPayload(valid({ recording: webm, noteHtml: '' }), enabled), /note/);
+  assert.equal(normalizeObservationPayload(valid({ recording: webm, screenshot: '' }), enabled).hasRecording, true);
+  assert.equal(normalizeObservationPayload(valid({ result: 'ok', noteHtml: undefined, recording: mp4 }), enabled).hasRecording, true);
+});
+
+test('list fields include hasRecording and never the recording itself', async () => {
+  const { OBSERVATION_LIST_FIELDS } = await import('./observation');
+  assert.ok(OBSERVATION_LIST_FIELDS.includes('hasRecording'));
+  assert.equal(OBSERVATION_LIST_FIELDS.includes('recording'), false);
+});
+
+test('the status update rule ignores recording fields', () => {
+  const out: any = buildObservationUpdate({ status: 'pending', recording: webm, hasRecording: true, screenshot: 'x' }, 1);
+  assert.deepEqual(Object.keys(out).sort(), ['resolvedAt', 'resolvedBy', 'status']);
+});

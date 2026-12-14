@@ -3,16 +3,20 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import middlewareConfig from '../../config/middlewares';
 import {
-  OBSERVATION_INGEST_PATH, getWidgetOrigins, isIngestOriginAllowed, normalizeOrigin, resolveCorsOrigins,
+  OBSERVATION_CONFIG_PATH, OBSERVATION_INGEST_PATH, getWidgetOrigins, isIngestOriginAllowed, normalizeOrigin, resolveCorsOrigins,
 } from './observation-origins';
 
 const client = ['http://localhost:3000'];
 const widget = ['https://app.ejemplo.com/', ' HTTPS://Otra.example.com '];
 
-test('resolveCorsOrigins returns the union only for the exact ingest route', () => {
-  assert.deepEqual(resolveCorsOrigins(OBSERVATION_INGEST_PATH, client, widget),
-    ['http://localhost:3000', 'https://app.ejemplo.com', 'https://otra.example.com']);
-  for (const path of ['/api/bugs', '/api/observations', '/api/observation-widget/submit/', '/api/observation-widget/submit/x', '/']) {
+test('resolveCorsOrigins returns the union only for the exact widget routes (submit and config)', () => {
+  assert.equal(OBSERVATION_CONFIG_PATH, '/api/observation-widget/config');
+  for (const widgetPath of [OBSERVATION_INGEST_PATH, OBSERVATION_CONFIG_PATH]) {
+    assert.deepEqual(resolveCorsOrigins(widgetPath, client, widget),
+      ['http://localhost:3000', 'https://app.ejemplo.com', 'https://otra.example.com']);
+  }
+  for (const path of ['/api/bugs', '/api/observations', '/api/observation-widget/otra', '/api/observation-widget', '/api/observation-widget/config/',
+    '/api/observation-widget/submit/', '/api/observation-widget/submit/x', '/api/observation-widget/config/x', '/']) {
     assert.deepEqual(resolveCorsOrigins(path, client, widget), client);
   }
 });
@@ -42,5 +46,11 @@ test('strapi::cors origin is a per-request function scoped to the ingest route',
   const { matchOrigin } = require(resolve(process.cwd(), 'node_modules/@strapi/core/dist/middlewares/cors.js'));
   assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path: OBSERVATION_INGEST_PATH }), 'https://app.ejemplo.com');
   assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path: '/api/projects' }), '');
+  assert.deepEqual(cors.config.origin({ path: OBSERVATION_CONFIG_PATH }), ['http://localhost:3000', 'https://app.ejemplo.com']);
+  for (const path of ['/api/observation-widget/otra', '/api/observations']) {
+    assert.deepEqual(cors.config.origin({ path }), ['http://localhost:3000']);
+    assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path }), '');
+  }
+  assert.equal(await matchOrigin('https://app.ejemplo.com', cors.config.origin, { path: OBSERVATION_CONFIG_PATH }), 'https://app.ejemplo.com');
   assert.equal(cors.config.credentials, true);
 });

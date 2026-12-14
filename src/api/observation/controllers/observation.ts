@@ -7,7 +7,11 @@ import {
   buildObservationUpdate, generateIngestKey,
 } from '../../../utils/observation';
 
-const sourceShape = (row: any) => ({ ingestKey: row?.ingestKey ?? null, createdAt: row?.createdAt ?? null });
+const sourceShape = (row: any) => ({
+  ingestKey: row?.ingestKey ?? null,
+  createdAt: row?.createdAt ?? null,
+  recordingEnabled: row?.recordingEnabled === true,
+});
 
 function documentIdParam(ctx: any) {
   // Core router actions (findOne/update) expose `params.id`; custom routes use `params.documentId`.
@@ -77,6 +81,32 @@ export default factories.createCoreController(OBSERVATION_UID as any, () => ({
     });
     ctx.set('Cache-Control', 'no-store');
     ctx.body = { data: sourceShape(row) };
+  },
+
+  // Only recordingEnabled can change here; the key is never touched. DECISION: if the project has no
+  // source yet it does NOT create one and answers 400, so the value is never dropped silently.
+  async updateSource(ctx) {
+    const projectDocumentId = documentIdParam(ctx);
+    const body = ctx.request?.body?.data;
+    const recordingEnabled = body && typeof body === 'object' ? body.recordingEnabled : undefined;
+    if (typeof recordingEnabled !== 'boolean') throw new errors.ValidationError('recordingEnabled must be a boolean.');
+    const sources = strapi.documents(OBSERVATION_SOURCE_UID as any);
+    let row = await sources.findFirst({
+      filters: { project: { documentId: { $eq: projectDocumentId } } },
+      sort: ['createdAt:desc'],
+    });
+    if (!row) throw new errors.ValidationError('Generate the application key before changing its settings.');
+    row = await sources.update({ documentId: row.documentId, data: { recordingEnabled } as any });
+    ctx.set('Cache-Control', 'no-store');
+    ctx.body = { data: sourceShape(row) };
+  },
+
+  // Public (ingest-key policy already verified key + Origin): exposes only the recording flag.
+  async widgetConfig(ctx) {
+    const source = ctx.state.observationSource;
+    if (!source) throw new errors.UnauthorizedError('Invalid ingest key.');
+    ctx.set('Cache-Control', 'no-store');
+    ctx.body = { data: { recordingEnabled: source.recordingEnabled === true } };
   },
 
   // Creates the key, or rotates it: the new row is created first, then older rows are removed,

@@ -19,6 +19,8 @@
     "noteText": { "type": "text" },
     "screenshot": { "type": "text" },
     "hasScreenshot": { "type": "boolean", "default": false },
+    "recording": { "type": "text" },
+    "hasRecording": { "type": "boolean", "default": false },
     "context": { "type": "json" },
     "route": { "type": "string", "maxLength": 500 },
     "module": { "type": "string", "maxLength": 120 },

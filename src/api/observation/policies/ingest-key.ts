@@ -6,6 +6,7 @@ import { createRateLimiter } from '../../../utils/rate-limit';
 type Dependencies = {
   getOrigins: () => { clientUrls: string[]; widgetOrigins: string[] };
   allow: (key: string) => boolean;
+  allowConfig: (key: string) => boolean;
 };
 
 const defaults = (): Dependencies => ({
@@ -17,10 +18,13 @@ const defaults = (): Dependencies => ({
   // (there is no `proxy: true` in config/server.ts) every person shares the proxy IP, so in practice
   // the limit is per project key; 10/min was too low for a UAT session with several people at once.
   allow: createRateLimiter({ max: 30, windowMs: 60_000 }),
+  // Separate bucket for GET /observation-widget/config (every widget open calls it), so it can
+  // never use up the submit quota.
+  allowConfig: createRateLimiter({ max: 120, windowMs: 60_000 }),
 });
 
 export function createIngestKeyPolicy(dependencies: Dependencies = defaults()) {
-  return async (ctx: any, _config: unknown, { strapi }: { strapi: any }) => {
+  return async (ctx: any, config: { bucket?: string } | undefined, { strapi }: { strapi: any }) => {
     const header = String(ctx.request?.headers?.authorization ?? ctx.get?.('Authorization') ?? '');
     const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
     const key = match?.[1] ?? '';
@@ -42,7 +46,10 @@ export function createIngestKeyPolicy(dependencies: Dependencies = defaults()) {
     }
 
     // The IP is only used as a rate-limit key in memory; it is never persisted.
-    if (!dependencies.allow(`${ctx.request?.ip ?? ctx.ip ?? 'unknown'}:${key}`)) {
+    const rateKey = `${ctx.request?.ip ?? ctx.ip ?? 'unknown'}:${key}`;
+    if (config?.bucket === 'config') {
+      if (!dependencies.allowConfig(rateKey)) throw new errors.RateLimitError('Too many requests. Try again in a minute.');
+    } else if (!dependencies.allow(rateKey)) {
       throw new errors.RateLimitError('Too many observations. Try again in a minute.');
     }
 
@@ -50,6 +57,7 @@ export function createIngestKeyPolicy(dependencies: Dependencies = defaults()) {
       projectDocumentId: source.project.documentId,
       organizationDocumentId: source.organization.documentId,
       origin: normalizeOrigin(origin),
+      recordingEnabled: source.recordingEnabled === true,
     };
     return true;
   };
