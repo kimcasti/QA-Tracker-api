@@ -63,18 +63,9 @@ export async function disablePublicRegistration(strapi: Core.Strapi) {
   }
 }
 
-export async function bootstrapAccessControl(strapi: Core.Strapi) {
-  const authenticatedRole = await getAuthenticatedRole(strapi);
-
-  if (!authenticatedRole) {
-    strapi.log.warn('Authenticated role not found while bootstrapping permissions.');
-    return;
-  }
-
-  const roleDetail = await strapi
-    .service('plugin::users-permissions.role')
-    .findOne(authenticatedRole.id);
-
+async function grantExposedActions(strapi: Core.Strapi, roleId: number) {
+  const roleService = strapi.service('plugin::users-permissions.role');
+  const roleDetail = await roleService.findOne(roleId);
   const permissions = roleDetail.permissions;
 
   for (const action of EXPOSED_ACTIONS) {
@@ -83,11 +74,37 @@ export async function bootstrapAccessControl(strapi: Core.Strapi) {
     set(permissions, [namespace, 'controllers', controller, actionName, 'policy'], '');
   }
 
-  await strapi.service('plugin::users-permissions.role').updateRole(authenticatedRole.id, {
+  await roleService.updateRole(roleId, {
     name: roleDetail.name,
     description: roleDetail.description,
     permissions,
   });
+}
+
+export async function bootstrapAccessControl(strapi: Core.Strapi) {
+  const authenticatedRole = await getAuthenticatedRole(strapi);
+
+  if (!authenticatedRole) {
+    strapi.log.warn('Authenticated role not found while bootstrapping permissions.');
+    return;
+  }
+
+  await grantExposedActions(strapi, authenticatedRole.id);
+
+  // EXPOSED_ACTIONS is the baseline for every signed-in account; real authorization
+  // is enforced by tenant policies and organization roles. Custom users-permissions
+  // roles (anything other than public/authenticated) get the same baseline so new
+  // actions are not blocked until someone ticks them by hand. Existing permissions
+  // are never removed and the public role is never touched.
+  const allRoles: Array<{ id: number; type?: string }> = await strapi
+    .service('plugin::users-permissions.role')
+    .find();
+  for (const role of allRoles) {
+    if (role.id === authenticatedRole.id || role.type === 'public' || role.type === 'authenticated') {
+      continue;
+    }
+    await grantExposedActions(strapi, role.id);
+  }
 
   // Restored local accounts may use a custom role instead of Authenticated.
   // Only grant the connector actions; project membership and account ownership
