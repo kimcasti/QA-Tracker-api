@@ -31,6 +31,7 @@ type ProjectPayload = {
   proposalType?: 'phases' | 'services' | 'mixed' | null;
   proposalSentAt?: string | null;
   projectStartAt?: string | null;
+  applicationCreatedAt?: string | null;
   contractNumber?: string | null;
   proposalNumber?: string | null;
   currency?: string | null;
@@ -86,6 +87,35 @@ function parseLogoDataUrl(value?: string | null) {
   }
 }
 
+function normalizeApplicationCreatedAt(value?: string | null) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+
+  if (!raw) {
+    return null;
+  }
+
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const parsed = match ? new Date(`${raw}T00:00:00.000Z`) : null;
+
+  if (
+    !match ||
+    !parsed ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== raw
+  ) {
+    throw new errors.ValidationError('La fecha de creación de la aplicación no es válida.');
+  }
+
+  // Tolera zonas horarias por delante de UTC: el límite es hoy en UTC + 1 día.
+  const maxAllowed = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  if (raw > maxAllowed) {
+    throw new errors.ValidationError('La fecha de creación de la aplicación no puede ser futura.');
+  }
+
+  return raw;
+}
+
 function normalizeProjectData(payload: ProjectPayload) {
   const normalizedServiceBillingPhases = Array.isArray(payload.serviceBillingPhases)
     ? JSON.stringify(payload.serviceBillingPhases)
@@ -111,6 +141,7 @@ function normalizeProjectData(payload: ProjectPayload) {
     proposalType: payload.proposalType || null,
     proposalSentAt: payload.proposalSentAt || null,
     projectStartAt: payload.projectStartAt || null,
+    applicationCreatedAt: normalizeApplicationCreatedAt(payload.applicationCreatedAt),
     contractNumber: payload.contractNumber || null,
     proposalNumber: payload.proposalNumber || null,
     currency: payload.currency || null,
@@ -327,12 +358,19 @@ export function createProjectController(input: CreateProjectControllerInput) {
         });
       }
 
+      const updateData: Record<string, unknown> = {
+        ...normalizeProjectData(payload),
+        organization: organizationDocumentId,
+      };
+
+      // Clientes antiguos no envían esta clave: no deben borrar el valor guardado.
+      if (!Object.prototype.hasOwnProperty.call(payload, 'applicationCreatedAt')) {
+        delete updateData.applicationCreatedAt;
+      }
+
       const updated = await input.strapi.documents('api::project.project').update({
         documentId,
-        data: {
-          ...normalizeProjectData(payload),
-          organization: organizationDocumentId,
-        },
+        data: updateData,
         populate: {
           organization: true,
         },

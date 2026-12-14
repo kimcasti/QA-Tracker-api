@@ -67,6 +67,9 @@
     "projectStartAt": {
       "type": "date"
     },
+    "applicationCreatedAt": {
+      "type": "date"
+    },
     "contractNumber": {
       "type": "string"
     },

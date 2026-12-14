@@ -178,6 +178,7 @@ test('project create persists normalized payload for authorized users', async ()
     proposalType: null,
     proposalSentAt: null,
     projectStartAt: null,
+    applicationCreatedAt: null,
     contractNumber: null,
     proposalNumber: null,
     currency: null,
@@ -188,4 +189,154 @@ test('project create persists normalized payload for authorized users', async ()
   assert.deepEqual(ctx.body, {
     data: { documentId: 'proj-3', name: 'Portal' },
   });
+});
+
+function createDateTestController(captured: { create?: any; update?: any }) {
+  return createProjectController({
+    strapi: {
+      documents(uid: string) {
+        if (uid === 'api::organization-membership.organization-membership') {
+          return {
+            findMany: async () => [
+              { documentId: 'm-1', isActive: true, organization: { documentId: 'org-1' }, organizationRole: { code: 'qa-lead' } },
+            ],
+          };
+        }
+
+        if (uid === 'api::organization.organization') {
+          return { findOne: async () => ({ documentId: 'org-1', plan: 'growth', planStatus: 'active' }) };
+        }
+
+        if (uid === 'api::project.project') {
+          return {
+            findOne: async () => ({ documentId: 'proj-1', organization: { documentId: 'org-1' } }),
+            create: async (input: Record<string, unknown>) => {
+              captured.create = input;
+              return { documentId: 'proj-1' };
+            },
+            update: async (input: Record<string, unknown>) => {
+              captured.update = input;
+              return { documentId: 'proj-1' };
+            },
+          };
+        }
+
+        throw new Error(`Unexpected uid: ${uid}`);
+      },
+    } as any,
+    dependencies: {
+      getUserMemberships: async () =>
+        [{ organization: { documentId: 'org-1' }, organizationRole: { code: 'qa-lead' } }] as any,
+      assertOrganizationLimitAvailable: async () => ({ effectivePlan: 'growth' }),
+    },
+  });
+}
+
+function createUpdateCtx(data: Record<string, unknown>) {
+  return { ...createCtx(data), params: { documentId: 'proj-1' } };
+}
+
+test('project create stores applicationCreatedAt when provided', async () => {
+  const captured: { create?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.create(
+    createCtx({ name: 'Portal', organization: 'org-1', applicationCreatedAt: '2024-03-15' }) as any,
+  );
+
+  assert.equal(captured.create.data.applicationCreatedAt, '2024-03-15');
+});
+
+test('project update sets, clears and normalizes applicationCreatedAt', async () => {
+  const captured: { update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', applicationCreatedAt: '2023-01-31' }) as any);
+  assert.equal(captured.update.data.applicationCreatedAt, '2023-01-31');
+
+  await controller.update(createUpdateCtx({ name: 'Portal', applicationCreatedAt: '' }) as any);
+  assert.equal(captured.update.data.applicationCreatedAt, null);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', applicationCreatedAt: null }) as any);
+  assert.equal(captured.update.data.applicationCreatedAt, null);
+});
+
+test('project rejects future applicationCreatedAt with a 400 error', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+  const future = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  for (const run of [
+    () => controller.create(createCtx({ name: 'Portal', applicationCreatedAt: future }) as any),
+    () => controller.update(createUpdateCtx({ name: 'Portal', applicationCreatedAt: future }) as any),
+  ]) {
+    await assert.rejects(run, (error: unknown) => {
+      assert.ok(error instanceof errors.ValidationError);
+      assert.equal((error as Error).message, 'La fecha de creación de la aplicación no puede ser futura.');
+      return true;
+    });
+  }
+
+  assert.equal(captured.create, undefined);
+  assert.equal(captured.update, undefined);
+});
+
+test('project rejects malformed applicationCreatedAt with a 400 error', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  for (const value of ['15/03/2024', '2024-13-01', '2023-02-30', 'not-a-date', '2024-03-15T10:00:00Z']) {
+    for (const run of [
+      () => controller.create(createCtx({ name: 'Portal', applicationCreatedAt: value }) as any),
+      () => controller.update(createUpdateCtx({ name: 'Portal', applicationCreatedAt: value }) as any),
+    ]) {
+      await assert.rejects(run, (error: unknown) => {
+        assert.ok(error instanceof errors.ValidationError);
+        assert.equal((error as Error).message, 'La fecha de creación de la aplicación no es válida.');
+        return true;
+      });
+    }
+  }
+
+  assert.equal(captured.create, undefined);
+  assert.equal(captured.update, undefined);
+});
+
+test('project update without applicationCreatedAt key leaves the stored value untouched', async () => {
+  const captured: { update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal' }) as any);
+
+  assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'applicationCreatedAt'), false);
+  assert.equal(captured.update.data.name, 'Portal');
+});
+
+test('project update with applicationCreatedAt null sends null', async () => {
+  const captured: { update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', applicationCreatedAt: null }) as any);
+
+  assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'applicationCreatedAt'), true);
+  assert.equal(captured.update.data.applicationCreatedAt, null);
+});
+
+test('project accepts tomorrow (UTC) but rejects the day after tomorrow', async () => {
+  const captured: { create?: any } = {};
+  const controller = createDateTestController(captured);
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  await controller.create(createCtx({ name: 'Portal', applicationCreatedAt: day(1) }) as any);
+  assert.equal(captured.create.data.applicationCreatedAt, day(1));
+
+  await assert.rejects(
+    () => controller.create(createCtx({ name: 'Portal', applicationCreatedAt: day(2) }) as any),
+    (error: unknown) => {
+      assert.ok(error instanceof errors.ValidationError);
+      assert.equal((error as Error).message, 'La fecha de creación de la aplicación no puede ser futura.');
+      return true;
+    },
+  );
 });

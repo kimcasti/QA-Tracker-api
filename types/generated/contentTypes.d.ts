@@ -2029,6 +2029,7 @@ export interface ApiProjectProject extends Struct.CollectionTypeSchema {
   attributes: {
     aiProjectInsights: Schema.Attribute.Text;
     aiWireframeBrief: Schema.Attribute.Text;
+    applicationCreatedAt: Schema.Attribute.Date;
     bugs: Schema.Attribute.Relation<'oneToMany', 'api::bug.bug'>;
     businessRules: Schema.Attribute.Text;
     contractNumber: Schema.Attribute.String;
