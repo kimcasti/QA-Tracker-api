@@ -177,10 +177,11 @@ test('recording only accepts exact webm/mp4 data URLs, a matching signature and 
   assert.throws(() => normalizeObservationPayload(valid({ recording: `data:video/webm;base64,${Buffer.from('hello world!!').toString('base64')}` }), enabled), /does not match/);
   assert.throws(() => normalizeObservationPayload(valid({ recording: 'data:video/webm;base64,AAAA' }), enabled), /does not match/);
   // length: the limit is on the whole data URL string
-  const big = `${webm}${'A'.repeat(2_000_000)}`;
+  const big = webm + 'A'.repeat(3_500_001 - webm.length);
+  assert.equal(big.length, 3_500_001);
   assert.throws(() => normalizeObservationPayload(valid({ recording: big }), enabled), /too large/);
-  const edge = webm + 'A'.repeat(2_000_000 - webm.length);
-  assert.equal(edge.length, 2_000_000);
+  const edge = webm + 'A'.repeat(3_500_000 - webm.length);
+  assert.equal(edge.length, 3_500_000);
   assert.doesNotThrow(() => normalizeObservationPayload(valid({ recording: edge }), enabled));
 });
 
