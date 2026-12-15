@@ -5,6 +5,8 @@ import { buildSketchSpecPrompt, normalizeSketchSpec, type SketchSpec } from './w
 import { requestAiJson } from './ai';
 import tenantAccess from '../../../policies/tenant-access';
 
+// El JSON de bocetos es grande: una generación real tardó ~50 s, así que se amplía el límite por proveedor.
+export const SKETCH_AI_TIMEOUT_MS = 120_000;
 export const WIREFRAME_SKETCH_UID = 'api::wireframe-sketch.wireframe-sketch';
 export type SketchVersion = { id: string; createdAt: string; spec: SketchSpec };
 type Options = {
@@ -34,7 +36,7 @@ function toVersion(row: any): SketchVersion | null {
 }
 
 export function createWireframeSketchesService(options: Options) {
-  const { strapi, authorize = tenantAccess, requestJson = requestAiJson } = options;
+  const { strapi, authorize = tenantAccess, requestJson = (prompt: string) => requestAiJson(prompt, { timeoutMs: SKETCH_AI_TIMEOUT_MS }) } = options;
   const tails = new Map<string, Promise<void>>();
   const repository = () => strapi.db.query(WIREFRAME_SKETCH_UID);
   const scope = (project: any) => ({ projectKey: project.documentId, organizationKey: project.organization.documentId });

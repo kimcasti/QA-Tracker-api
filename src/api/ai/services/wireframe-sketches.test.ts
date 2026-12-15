@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { errors } from '@strapi/utils';
 import { createTenantAccessPolicy } from '../../../policies/tenant-access';
-import { createWireframeSketchesService } from './wireframe-sketches';
+import { createWireframeSketchesService, SKETCH_AI_TIMEOUT_MS } from './wireframe-sketches';
 import controller from '../controllers/ai';
 import routes from '../routes/ai';
 import { EXPOSED_ACTIONS } from '../../../utils/access';
@@ -202,4 +202,46 @@ test('controlador, rutas y acciones expuestas de los bocetos', async () => {
   }
   assert.deepEqual(calls, [[7, 'project1'], [7, { projectId: 'project1', requestId }]]);
   assert.equal((EXPOSED_ACTIONS as readonly string[]).some(a => a.startsWith('api::wireframe-sketch.')), false);
+});
+
+test('el solicitante por defecto de bocetos espera 120 s a Gemini antes de caer a Groq', async t => {
+  assert.equal(SKETCH_AI_TIMEOUT_MS, 120_000);
+  const keys = ['GEMINI_API_KEY', 'VITE_GEMINI_API_KEY', 'GROQ_API_KEY', 'VITE_GROQ_API_KEY'];
+  const env = keys.map(key => process.env[key]);
+  keys.forEach(key => { delete process.env[key]; });
+  process.env.GEMINI_API_KEY = 'synthetic-gemini';
+  process.env.GROQ_API_KEY = 'synthetic-groq';
+  const runtime = globalThis as unknown as { strapi: unknown };
+  const previousStrapi = runtime.strapi;
+  runtime.strapi = { log: { warn() {} } };
+  t.after(() => {
+    runtime.strapi = previousStrapi;
+    keys.forEach((key, i) => { if (env[i] === undefined) delete process.env[key]; else process.env[key] = env[i]; });
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let geminiSignal: AbortSignal | undefined;
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    attempts++;
+    if (attempts > 1) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(goodRaw()) } }] }));
+    geminiSignal = init.signal!;
+    return new Promise<Response>((_resolve, reject) => {
+      geminiSignal!.addEventListener('abort', () => reject(new DOMException('Synthetic timeout', 'AbortError')), { once: true });
+    });
+  });
+  const { f, options } = fixture();
+  const { requestJson: _omitted, ...withoutRequester } = options;
+  const result = createWireframeSketchesService(withoutRequester).generate(7, input());
+  void result.catch(() => {});
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.ok(geminiSignal);
+  t.mock.timers.tick(60_000);
+  assert.equal(geminiSignal.aborted, false);
+  t.mock.timers.tick(59_999);
+  assert.equal(geminiSignal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(geminiSignal.aborted, true);
+  assert.equal((await result).id, requestId);
+  assert.equal(attempts, 2);
+  assert.equal(f.charges, 1);
 });

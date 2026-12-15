@@ -971,7 +971,7 @@ Responde solo en Markdown con estas secciones exactas:
 ## Datos faltantes o validaciones sugeridas`;
 }
 
-async function requestGeminiCompletion(prompt: string, responseMimeType?: 'application/json') {
+async function requestGeminiCompletion(prompt: string, responseMimeType?: 'application/json', timeoutMs?: number) {
   const apiKey = getGeminiApiKey();
 
   if (!apiKey) {
@@ -990,6 +990,7 @@ async function requestGeminiCompletion(prompt: string, responseMimeType?: 'appli
         generationConfig: responseMimeType ? { responseMimeType } : undefined,
       }),
     },
+    timeoutMs,
   );
 
   const payload = (await response.json().catch(() => null)) as any;
@@ -1001,7 +1002,7 @@ async function requestGeminiCompletion(prompt: string, responseMimeType?: 'appli
   return extractGeminiText(payload);
 }
 
-async function requestGroqCompletion(prompt: string) {
+async function requestGroqCompletion(prompt: string, timeoutMs?: number) {
   const apiKey = getGroqApiKey();
 
   if (!apiKey) {
@@ -1029,7 +1030,7 @@ async function requestGroqCompletion(prompt: string) {
         },
       ],
     }),
-  });
+  }, timeoutMs);
 
   const payload = (await response.json().catch(() => null)) as any;
 
@@ -1131,11 +1132,11 @@ async function runAiAction<T>(userId: number, projectId: string, action: () => P
 }
 
 // Solicita un JSON a la IA (Gemini con respaldo Groq). No autoriza ni cobra: lo hace quien la llama.
-export async function requestAiJson(prompt: string): Promise<unknown> {
+export async function requestAiJson(prompt: string, options: { timeoutMs?: number } = {}): Promise<unknown> {
   try {
     return await withAiFallback<unknown>(
-      async () => extractJsonPayload<unknown>(await requestGeminiCompletion(prompt, 'application/json')),
-      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt)),
+      async () => extractJsonPayload<unknown>(await requestGeminiCompletion(prompt, 'application/json', options.timeoutMs)),
+      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt, options.timeoutMs)),
     );
   } catch (error) {
     rethrowAiError(error);

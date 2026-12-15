@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import createAiService from './ai';
+import createAiService, { requestAiJson } from './ai';
 
 function fixture(t: TestContext) {
   const runtime = globalThis as unknown as { strapi: unknown };
@@ -95,4 +95,41 @@ test('Gemini timeout falls back to Groq exactly once and charges only the succes
   assert.equal((await f.run())?.paragraph, 'Resultado sintético de respaldo.');
   assert.deepEqual(calls, ['generativelanguage.googleapis.com', 'api.groq.com']);
   assert.equal(f.charges(), 1);
+});
+
+const jsonGroqResponse = () => new Response(JSON.stringify({
+  choices: [{ message: { content: JSON.stringify({ ok: 'sintético' }) } }],
+}));
+
+async function runJsonWithHangingGemini(t: TestContext, options: { timeoutMs?: number } | undefined, ticks: Array<[number, boolean]>) {
+  fixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let geminiSignal: AbortSignal | undefined;
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    attempts++;
+    if (attempts > 1) return jsonGroqResponse();
+    geminiSignal = init.signal!;
+    return new Promise<Response>((_resolve, reject) => {
+      geminiSignal!.addEventListener('abort', () => reject(new DOMException('Synthetic timeout', 'AbortError')), { once: true });
+    });
+  });
+  const result = options ? requestAiJson('prompt sintético', options) : requestAiJson('prompt sintético');
+  void result.catch(() => {});
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.ok(geminiSignal);
+  for (const [ms, aborted] of ticks) {
+    t.mock.timers.tick(ms);
+    assert.equal(geminiSignal.aborted, aborted);
+  }
+  assert.deepEqual(await result, { ok: 'sintético' });
+  assert.equal(attempts, 2);
+}
+
+test('requestAiJson con timeoutMs 120000 no aborta a 60 s ni a 119 999 ms y sí a 120 s, y cae a Groq una vez', async t => {
+  await runJsonWithHangingGemini(t, { timeoutMs: 120_000 }, [[60_000, false], [59_999, false], [1, true]]);
+});
+
+test('requestAiJson sin opciones sigue abortando a los 60 s', async t => {
+  await runJsonWithHangingGemini(t, undefined, [[59_999, false], [1, true]]);
 });
