@@ -1,7 +1,8 @@
-import { MANAGE_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { buildTenantScopedQuery } from '../../../utils/tenant-scoped-find';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
 import {
   getAllowedOrganizationDocumentIds,
@@ -324,10 +325,10 @@ export function createTestCaseController(input: CreateTestCaseControllerInput) {
   },
 
   async find(this: any, ctx) {
-    await this.validateQuery(ctx);
-    const sanitizedQuery = await this.sanitizeQuery(ctx);
+    const scopedQuery = await buildTenantScopedQuery(this, ctx, {
+      contentTypeUid: 'api::test-case.test-case', allowedRoles: READ_ROLES, strapi: input.strapi });
     const query = {
-      ...sanitizedQuery,
+      ...scopedQuery,
       // Avoid populating full project records here because large text/blob-like
       // project fields cause MySQL temp tables to overflow in production.
       populate: responsePopulate,

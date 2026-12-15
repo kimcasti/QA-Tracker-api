@@ -1,7 +1,8 @@
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
-import { ADMIN_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { getEffectivePlan } from '../../../utils/subscription';
 import {
   assertOrganizationFeatureAvailable,
@@ -309,6 +310,10 @@ export function createProjectController(input: CreateProjectControllerInput) {
   const dependencies = resolveDependencies(input.dependencies);
 
   return {
+    async find(this: any, ctx) {
+      return findTenantScoped(this, ctx, { contentTypeUid: 'api::project.project', allowedRoles: READ_ROLES, strapi: input.strapi });
+    },
+
     async create(ctx) {
       const userId = ctx.state.user?.id;
 

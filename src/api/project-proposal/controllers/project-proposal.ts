@@ -1,7 +1,8 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { ADMIN_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -227,6 +228,10 @@ const responsePopulate = {
 export default factories.createCoreController(
   'api::project-proposal.project-proposal' as any,
   () => ({
+    async find(ctx) {
+      return findTenantScoped(this, ctx, { contentTypeUid: 'api::project-proposal.project-proposal', allowedRoles: READ_ROLES });
+    },
+
     async create(ctx) {
       const userId = ctx.state.user?.id;
 

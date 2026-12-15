@@ -1,7 +1,8 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { ENGINEERING_ROLES } from '../../../utils/access';
+import { ENGINEERING_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -407,6 +408,10 @@ async function getProjectBugCatalog(projectDocumentId: string) {
   })) as BugCatalogRecord[];
 }
 export default factories.createCoreController('api::test-run-result.test-run-result', () => ({
+  async find(ctx) {
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-run-result.test-run-result', allowedRoles: READ_ROLES });
+  },
+
   async create(ctx) {
     const userId = ctx.state.user?.id;
 

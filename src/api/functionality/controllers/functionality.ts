@@ -1,5 +1,6 @@
 import { assertFunctionalityEmpty } from '../../../utils/functionality-delete-guard';
-import { MANAGE_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -251,6 +252,10 @@ export function createFunctionalityController(input: CreateFunctionalityControll
   };
 
   return {
+  async find(this: any, ctx) {
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::functionality.functionality', allowedRoles: READ_ROLES, strapi: input.strapi });
+  },
+
   async delete(this: any, ctx) {
     const documentId = ctx.params.documentId || ctx.params.id;
     if (!documentId) throw new errors.ValidationError('Functionality documentId is required.');

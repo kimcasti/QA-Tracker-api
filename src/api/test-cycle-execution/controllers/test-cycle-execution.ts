@@ -1,7 +1,8 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { ENGINEERING_ROLES } from '../../../utils/access';
+import { ENGINEERING_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { ADMIN_ROLES } from '../../../utils/access';
 import {
   extractConnectedDocumentId,
@@ -867,6 +868,10 @@ function mergeExecutionPayloadWithExisting(
 export default factories.createCoreController(
   'api::test-cycle-execution.test-cycle-execution',
   () => ({
+    async find(ctx) {
+      return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-cycle-execution.test-cycle-execution', allowedRoles: READ_ROLES });
+    },
+
     async create(ctx) {
       const userId = ctx.state.user?.id;
 

@@ -1,7 +1,8 @@
 import tenantAccess from '../../../policies/tenant-access';
 import { saveExploration, withExploratoryRun } from '../../../utils/exploratory-notebook';
 import { isDeepStrictEqual } from 'node:util';
-import { ENGINEERING_ROLES } from '../../../utils/access';
+import { ENGINEERING_ROLES, READ_ROLES } from '../../../utils/access';
+import { buildTenantScopedQuery, findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import {
@@ -255,11 +256,15 @@ async function resolveOrganizationDocumentId(userId: number, payload: TestRunPay
 
 export default factories.createCoreController('api::test-run.test-run', () => ({
   exploration: saveExploration,
+  async find(ctx) {
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-run.test-run', allowedRoles: READ_ROLES });
+  },
+
   async listSummary(ctx) {
-    await this.validateQuery(ctx);
-    const sanitizedQuery = await this.sanitizeQuery(ctx);
+    const scopedQuery = await buildTenantScopedQuery(this, ctx, {
+      contentTypeUid: 'api::test-run.test-run', allowedRoles: READ_ROLES });
     const query = {
-      ...sanitizedQuery,
+      ...scopedQuery,
       fields: summaryFields,
       populate: summaryPopulate,
     };

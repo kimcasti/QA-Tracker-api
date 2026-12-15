@@ -1,7 +1,8 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
   extractConnectedDocumentId,
   getAllowedOrganizationDocumentIds,
@@ -52,6 +53,10 @@ async function resolveOrganizationDocumentId(userId: number, payload: ProjectSto
 export default factories.createCoreController(
   'api::project-story-map.project-story-map',
   () => ({
+    async find(ctx) {
+      return findTenantScoped(this, ctx, { contentTypeUid: 'api::project-story-map.project-story-map', allowedRoles: READ_ROLES });
+    },
+
     async create(ctx) {
       const userId = ctx.state.user?.id;
 

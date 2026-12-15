@@ -143,6 +143,8 @@ export function createTenantAccessPolicy(
         : { project: { documentId: { $in: projectAccessScope.allowedProjectDocumentIds } } };
 
     if (!entityDocumentId && (policyContext.request.method || '').toUpperCase() === 'GET') {
+      // En una ruta real esta asignacion no llega al controlador (Strapi pasa una copia del
+      // contexto a la politica). El alcance de los listados lo aplica `findTenantScoped`.
       const currentQuery = policyContext.query ?? {};
       const scopeFilter = {
         organization: { documentId: { $in: roleOrganizationDocumentIds } },

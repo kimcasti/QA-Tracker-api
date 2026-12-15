@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
-import { ADMIN_ROLES } from '../../../utils/access';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { getUserMemberships } from '../../../utils/tenant';
 
 type PublicUatSessionPayload = {
@@ -443,6 +444,10 @@ function hasPendingPublicResults(session: any) {
 export default factories.createCoreController(
   'api::public-uat-session.public-uat-session' as any,
   () => ({
+    async find(ctx) {
+      return findTenantScoped(this, ctx, { contentTypeUid: 'api::public-uat-session.public-uat-session', allowedRoles: READ_ROLES });
+    },
+
     async activate(ctx) {
       const userId = ctx.state.user?.id;
       if (!userId) {

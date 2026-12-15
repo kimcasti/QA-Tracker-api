@@ -1,6 +1,7 @@
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
-import { ADMIN_ROLES, OWNER_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, OWNER_ROLES, READ_ROLES } from '../../../utils/access';
+import { buildTenantScopedQuery, findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -298,11 +299,15 @@ async function findDuplicateCycle(
 }
 
 export default factories.createCoreController('api::test-cycle.test-cycle', () => ({
+  async find(ctx) {
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-cycle.test-cycle', allowedRoles: READ_ROLES });
+  },
+
   async listSummary(ctx) {
-    await this.validateQuery(ctx);
-    const sanitizedQuery = await this.sanitizeQuery(ctx);
+    const scopedQuery = await buildTenantScopedQuery(this, ctx, {
+      contentTypeUid: 'api::test-cycle.test-cycle', allowedRoles: READ_ROLES });
     const query = {
-      ...sanitizedQuery,
+      ...scopedQuery,
       fields: summaryFields,
       populate: summaryPopulate,
     };

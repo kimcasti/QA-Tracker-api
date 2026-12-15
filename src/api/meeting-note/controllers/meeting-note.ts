@@ -1,7 +1,8 @@
 import { factories } from '@strapi/strapi';
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { errors } from '@strapi/utils';
+import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
   extractConnectedDocumentId as extractRelationDocumentId,
   getAllowedOrganizationDocumentIds,
@@ -63,6 +64,10 @@ async function resolveOrganizationDocumentId(userId: number, payload: MeetingNot
 }
 
 export default factories.createCoreController('api::meeting-note.meeting-note', () => ({
+  async find(ctx) {
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: READ_ROLES });
+  },
+
   async create(ctx) {
     await tenantAccess(ctx, { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: MANAGE_ROLES }, { strapi });
     const userId = ctx.state.user?.id;
