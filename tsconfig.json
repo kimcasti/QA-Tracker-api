@@ -33,6 +33,8 @@
     ".cache/",
     ".tmp/",
     ".strapi/",
+    // Cliente de Playwright: paquete aparte con su propio node_modules
+    "packages/",
 
     // Do not include admin files in the server compilation
     "src/admin/",

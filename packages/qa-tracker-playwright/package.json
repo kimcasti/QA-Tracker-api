@@ -1,0 +1,19 @@
+{
+  "name": "@qa-tracker/playwright",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Cliente de QA Tracker para proyectos de pruebas con Playwright",
+  "type": "module",
+  "bin": { "qa-tracker": "bin/qa-tracker.mjs" },
+  "exports": {
+    "./reporter": "./src/reporter.mjs",
+    "./config": { "types": "./src/playwright-config.d.ts", "default": "./src/playwright-config.mjs" },
+    "./package.json": "./package.json"
+  },
+  "files": ["bin", "src", "README.md"],
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test \"test/*.test.mjs\"" },
+  "peerDependencies": { "@playwright/test": ">=1.58.0" },
+  "dependencies": { "pngjs": "^7.0.0" },
+  "devDependencies": { "@playwright/test": "^1.58.2" }
+}
