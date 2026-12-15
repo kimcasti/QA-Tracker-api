@@ -1,4 +1,5 @@
 import type { Core } from '@strapi/strapi';
+import { JSON_BODY_LIMIT } from '../src/utils/body-limit';
 import { getWidgetOrigins, isOpenCorsPath, resolveCorsOrigins } from '../src/utils/observation-origins';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewares => {
@@ -30,7 +31,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
       name: 'strapi::body',
       config: {
         formLimit: '5mb',
-        jsonLimit: '5mb',
+        // 10 MB: a note plus a recording at their field maximums (~5.5M chars) does not fit in 5 MB.
+        jsonLimit: JSON_BODY_LIMIT,
         textLimit: '5mb',
       },
     },

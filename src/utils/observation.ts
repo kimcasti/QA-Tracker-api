@@ -15,9 +15,9 @@ export const OBSERVATION_LIST_FIELDS = [
   'module', 'sourceApp', 'status', 'createdAt', 'updatedAt', 'resolvedAt',
 ];
 
-const MAX_NOTE_HTML = 2_000_000;
-const MAX_SCREENSHOT = 2_800_000;
-const MAX_RECORDING = 3_500_000;
+export const MAX_NOTE_HTML = 2_000_000;
+export const MAX_SCREENSHOT = 2_800_000;
+export const MAX_RECORDING = 3_500_000;
 const MAX_CONTEXT_BYTES = 16 * 1024;
 const MAX_CONCLUSION = 5000;
 const SENSITIVE_KEY = /(token|secret|password|passwd|pwd|auth|session|apikey|api_key|key|code|otp|jwt|signature|sig)/i;
