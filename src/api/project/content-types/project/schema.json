@@ -80,6 +80,9 @@
     "applicationCreatedAt": {
       "type": "date"
     },
+    "environments": {
+      "type": "json"
+    },
     "contractNumber": {
       "type": "string"
     },

@@ -9,6 +9,8 @@ import {
   assertOrganizationLimitAvailable,
 } from '../../../utils/plan-enforcement';
 import { isApplicationType } from '../application-type';
+import { normalizeProjectEnvironments } from '../project-environments';
+import { deleteOrphanedAccounts } from '../../project-environment-account/cleanup';
 import {
   getAllowedOrganizationDocumentIds,
   getUserMemberships,
@@ -37,6 +39,7 @@ type ProjectPayload = {
   proposalSentAt?: string | null;
   projectStartAt?: string | null;
   applicationCreatedAt?: string | null;
+  environments?: unknown;
   contractNumber?: string | null;
   proposalNumber?: string | null;
   currency?: string | null;
@@ -133,6 +136,16 @@ function normalizeApplicationType(value: unknown) {
   return value;
 }
 
+function normalizeEnvironments(value: unknown) {
+  const result = normalizeProjectEnvironments(value);
+
+  if ('message' in result) {
+    throw new errors.ValidationError(result.message);
+  }
+
+  return result.value;
+}
+
 function normalizeContextHash(value: unknown, aiText: unknown) {
   if (!aiText || typeof value !== 'string' || !/^[a-f0-9]{8,64}$/.test(value)) {
     return '';
@@ -176,6 +189,7 @@ function normalizeProjectData(payload: ProjectPayload) {
     proposalSentAt: payload.proposalSentAt || null,
     projectStartAt: payload.projectStartAt || null,
     applicationCreatedAt: normalizeApplicationCreatedAt(payload.applicationCreatedAt),
+    environments: normalizeEnvironments(payload.environments),
     contractNumber: payload.contractNumber || null,
     proposalNumber: payload.proposalNumber || null,
     currency: payload.currency || null,
@@ -191,7 +205,7 @@ function hasAiProjectPayload(payload: ProjectPayload) {
   return Boolean(payload.aiProjectInsights?.trim() || payload.aiWireframeBrief?.trim());
 }
 
-async function ensureProjectAccess(
+export async function ensureProjectAccess(
   input: CreateProjectControllerInput,
   userId: number,
   projectDocumentId: string,
@@ -410,6 +424,10 @@ export function createProjectController(input: CreateProjectControllerInput) {
         delete updateData.applicationType;
       }
 
+      if (!Object.prototype.hasOwnProperty.call(payload, 'environments')) {
+        delete updateData.environments;
+      }
+
       const updated = await input.strapi.documents('api::project.project').update({
         documentId,
         data: updateData,
@@ -417,6 +435,12 @@ export function createProjectController(input: CreateProjectControllerInput) {
           organization: true,
         },
       });
+
+      // Las cuentas de prueba de un entorno eliminado no deben sobrevivir al entorno.
+      if (Object.prototype.hasOwnProperty.call(payload, 'environments')) {
+        const keptEnvironmentIds = (updateData.environments as Array<{ id: string }>).map(environment => environment.id);
+        await deleteOrphanedAccounts(input.strapi, documentId, keptEnvironmentIds);
+      }
 
       ctx.body = { data: updated };
     },

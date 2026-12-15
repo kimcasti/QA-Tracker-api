@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import automationRunner from './api/automation-runner/services/automation-runner';
+import { registerEnvironmentAccountCleanup } from './api/project-environment-account/cleanup';
 import { installTestCaseProjectLock } from './utils/test-case-project-lock';
 import {
   backfillLocalAuthProvider,
@@ -18,6 +19,7 @@ let sweeping = false;
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
     installTestCaseProjectLock(strapi);
+    registerEnvironmentAccountCleanup(strapi);
     // Custom protocol endpoints do not accept the generated content-type CRUD schema.
     strapi.plugin('documentation')?.service('override').excludeFromGeneration(['automation-runner', 'automation-job', 'automation-catalog']);
   },

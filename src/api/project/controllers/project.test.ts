@@ -182,6 +182,7 @@ test('project create persists normalized payload for authorized users', async ()
     proposalSentAt: null,
     projectStartAt: null,
     applicationCreatedAt: null,
+    environments: [],
     contractNumber: null,
     proposalNumber: null,
     currency: null,
@@ -194,7 +195,7 @@ test('project create persists normalized payload for authorized users', async ()
   });
 });
 
-function createDateTestController(captured: { create?: any; update?: any }) {
+function createDateTestController(captured: { create?: any; update?: any; accounts?: any }) {
   return createProjectController({
     strapi: {
       documents(uid: string) {
@@ -208,6 +209,10 @@ function createDateTestController(captured: { create?: any; update?: any }) {
 
         if (uid === 'api::organization.organization') {
           return { findOne: async () => ({ documentId: 'org-1', plan: 'growth', planStatus: 'active' }) };
+        }
+
+        if (uid === 'api::project-environment-account.project-environment-account') {
+          return captured.accounts ?? { findMany: async () => [], delete: async () => ({}) };
         }
 
         if (uid === 'api::project.project') {
@@ -370,6 +375,134 @@ test('project update without applicationType key keeps it; null or empty clears 
 
   await controller.update(createUpdateCtx({ name: 'Portal', applicationType: '' }) as any);
   assert.equal(captured.update.data.applicationType, null);
+});
+
+test('project stores the normalized environments list on create and update', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+  const environments = [
+    { name: '  Test   QA ', url: ' test.midominio.com ', extra: 'x' },
+    { name: 'Local', url: 'http://localhost:3000' },
+    { name: '', url: '' },
+  ];
+  const expected = [
+    { name: 'Test QA', url: 'https://test.midominio.com' },
+    { name: 'Local', url: 'http://localhost:3000' },
+  ];
+
+  await controller.create(createCtx({ name: 'Portal', organization: 'org-1', environments }) as any);
+  const withoutIds = (list: any[]) => list.map(({ id, ...rest }) => rest);
+  assert.deepEqual(withoutIds(captured.create.data.environments), expected);
+  for (const entry of captured.create.data.environments) assert.match(entry.id, /^[A-Za-z0-9_-]{8,40}$/);
+  await controller.update(createUpdateCtx({ name: 'Portal', environments }) as any);
+  assert.deepEqual(withoutIds(captured.update.data.environments), expected);
+
+  // Los ids ya generados se conservan en guardados posteriores.
+  const stored = captured.update.data.environments;
+  await controller.update(createUpdateCtx({ name: 'Portal', environments: stored }) as any);
+  assert.deepEqual(captured.update.data.environments, stored);
+});
+
+test('project create without the environments key stores an empty list', async () => {
+  const captured: { create?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.create(createCtx({ name: 'Portal', organization: 'org-1' }) as any);
+
+  assert.deepEqual(captured.create.data.environments, []);
+});
+
+test('project rejects invalid environments with the exact message', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+  const cases: Array<[unknown, string]> = [
+    ['not-a-list', 'Los entornos del proyecto no son válidos.'],
+    [[{ name: 'Test', url: 'javascript:alert(1)' }], 'La URL del entorno «Test» no es válida.'],
+    [[{ name: 'Test', url: '' }], 'La URL del entorno «Test» no es válida.'],
+    [[{ name: '', url: 'a.com' }], 'Cada entorno necesita un nombre de hasta 40 caracteres.'],
+    [
+      [{ name: 'Test', url: 'a.com' }, { name: 'TEST', url: 'b.com' }],
+      'Hay dos entornos con el mismo nombre: «TEST».',
+    ],
+  ];
+
+  for (const [value, message] of cases) {
+    for (const run of [
+      () => controller.create(createCtx({ name: 'Portal', organization: 'org-1', environments: value }) as any),
+      () => controller.update(createUpdateCtx({ name: 'Portal', environments: value }) as any),
+    ]) {
+      await assert.rejects(run, (error: unknown) => {
+        assert.ok(error instanceof errors.ValidationError);
+        assert.equal((error as Error).message, message);
+        return true;
+      });
+    }
+  }
+
+  assert.equal(captured.create, undefined);
+  assert.equal(captured.update, undefined);
+});
+
+test('project update without the environments key keeps it; null or [] clears it', async () => {
+  const captured: { update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal' }) as any);
+  assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'environments'), false);
+
+  for (const value of [null, []]) {
+    await controller.update(createUpdateCtx({ name: 'Portal', environments: value }) as any);
+    assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'environments'), true);
+    assert.deepEqual(captured.update.data.environments, []);
+  }
+});
+
+test('project update removes only the accounts of environments that no longer exist', async () => {
+  const deleted: string[] = [];
+  const captured: { update?: any; accounts?: any } = {
+    accounts: {
+      findMany: async () => [
+        { documentId: 'acc-keep', environmentId: 'env-keep-1' },
+        { documentId: 'acc-gone', environmentId: 'env-gone-1' },
+        { documentId: 'acc-gone-2', environmentId: 'env-gone-2' },
+      ],
+      delete: async ({ documentId }: { documentId: string }) => {
+        deleted.push(documentId);
+        return {};
+      },
+    },
+  };
+  const controller = createDateTestController(captured);
+
+  await controller.update(
+    createUpdateCtx({
+      name: 'Portal',
+      environments: [{ id: 'env-keep-1', name: 'Test', url: 'test.midominio.com' }],
+    }) as any,
+  );
+
+  assert.deepEqual(deleted, ['acc-gone', 'acc-gone-2']);
+});
+
+test('project update without the environments key deletes no accounts', async () => {
+  let touched = false;
+  const captured: { update?: any; accounts?: any } = {
+    accounts: {
+      findMany: async () => {
+        touched = true;
+        return [{ documentId: 'acc-1', environmentId: 'env-x-123' }];
+      },
+      delete: async () => {
+        touched = true;
+        return {};
+      },
+    },
+  };
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal' }) as any);
+
+  assert.equal(touched, false);
 });
 
 test('project AI context hashes are kept only when valid and the AI text exists', async () => {

@@ -1,0 +1,35 @@
+import { ADMIN_ROLES, MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+
+// El :documentId de la URL es el del PROYECTO: la autorización se resuelve sobre él.
+const policies = (allowedRoles: string[]) => [
+  {
+    name: 'global::tenant-access',
+    config: {
+      contentTypeUid: 'api::project.project',
+      allowedRoles,
+    },
+  },
+];
+
+export default {
+  routes: [
+    {
+      method: 'GET',
+      path: '/projects/:documentId/environment-accounts',
+      handler: 'project-environment-account.list',
+      config: { auth: {}, policies: policies(READ_ROLES) },
+    },
+    {
+      method: 'PUT',
+      path: '/projects/:documentId/environment-accounts',
+      handler: 'project-environment-account.replace',
+      config: { auth: {}, policies: policies(ADMIN_ROLES) },
+    },
+    {
+      method: 'POST',
+      path: '/projects/:documentId/environment-accounts/:accountDocumentId/reveal',
+      handler: 'project-environment-account.reveal',
+      config: { auth: {}, policies: policies(MANAGE_ROLES) },
+    },
+  ],
+};

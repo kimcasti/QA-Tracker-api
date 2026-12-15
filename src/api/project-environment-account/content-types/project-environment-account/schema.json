@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "project_environment_accounts",
+  "info": {
+    "singularName": "project-environment-account",
+    "pluralName": "project-environment-accounts",
+    "displayName": "Project Environment Account"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "projectDocumentId": { "type": "string", "required": true },
+    "environmentId": { "type": "string", "required": true },
+    "role": { "type": "string", "required": true },
+    "username": { "type": "string", "required": true },
+    "position": { "type": "integer", "default": 0 },
+    "encryptedPassword": { "type": "text", "private": true }
+  }
+}

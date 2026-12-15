@@ -1839,6 +1839,48 @@ export interface ApiProjectCommentProjectComment
   };
 }
 
+export interface ApiProjectEnvironmentAccountProjectEnvironmentAccount
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'project_environment_accounts';
+  info: {
+    displayName: 'Project Environment Account';
+    pluralName: 'project-environment-accounts';
+    singularName: 'project-environment-account';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    encryptedPassword: Schema.Attribute.Text & Schema.Attribute.Private;
+    environmentId: Schema.Attribute.String & Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::project-environment-account.project-environment-account'
+    > &
+      Schema.Attribute.Private;
+    position: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
+    projectDocumentId: Schema.Attribute.String & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    role: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    username: Schema.Attribute.String & Schema.Attribute.Required;
+  };
+}
+
 export interface ApiProjectModuleProjectModule
   extends Struct.CollectionTypeSchema {
   collectionName: 'project_modules';
@@ -2048,6 +2090,7 @@ export interface ApiProjectProject extends Struct.CollectionTypeSchema {
       'api::delivery-unit.delivery-unit'
     >;
     description: Schema.Attribute.Text;
+    environments: Schema.Attribute.JSON;
     functionalities: Schema.Attribute.Relation<
       'oneToMany',
       'api::functionality.functionality'
@@ -3496,6 +3539,7 @@ declare module '@strapi/strapi' {
       'api::personal-note.personal-note': ApiPersonalNotePersonalNote;
       'api::project-canvas.project-canvas': ApiProjectCanvasProjectCanvas;
       'api::project-comment.project-comment': ApiProjectCommentProjectComment;
+      'api::project-environment-account.project-environment-account': ApiProjectEnvironmentAccountProjectEnvironmentAccount;
       'api::project-module.project-module': ApiProjectModuleProjectModule;
       'api::project-persona-role.project-persona-role': ApiProjectPersonaRoleProjectPersonaRole;
       'api::project-proposal.project-proposal': ApiProjectProposalProjectProposal;
