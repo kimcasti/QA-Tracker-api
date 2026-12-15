@@ -1127,6 +1127,18 @@ async function runAiAction<T>(userId: number, projectId: string, action: () => P
   }
 }
 
+// Solicita un JSON a la IA (Gemini con respaldo Groq). No autoriza ni cobra: lo hace quien la llama.
+export async function requestAiJson(prompt: string): Promise<unknown> {
+  try {
+    return await withAiFallback<unknown>(
+      async () => extractJsonPayload<unknown>(await requestGeminiCompletion(prompt, 'application/json')),
+      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt)),
+    );
+  } catch (error) {
+    rethrowAiError(error);
+  }
+}
+
 export default () => ({
   async interpretExecutionEvidence(
     userId: number,

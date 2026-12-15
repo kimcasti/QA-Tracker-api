@@ -5,6 +5,11 @@ export default {
       handler: method === 'GET' ? 'ai.listProjectWireframes' : 'ai.generateProjectWireframe',
       config: { auth: {}, policies: ['global::has-active-membership'] },
     })),
+    ...(['GET', 'POST'] as const).map(method => ({
+      method, path: '/ai/project/wireframe-sketches',
+      handler: method === 'GET' ? 'ai.listProjectWireframeSketches' : 'ai.generateProjectWireframeSketch',
+      config: { auth: {}, policies: ['global::has-active-membership'] },
+    })),
     {
       method: 'POST',
       path: '/ai/execution-evidence/interpret',

@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { errors } from '@strapi/utils';
+import { createTenantAccessPolicy } from '../../../policies/tenant-access';
+import { createWireframeSketchesService } from './wireframe-sketches';
+import controller from '../controllers/ai';
+import routes from '../routes/ai';
+import { EXPOSED_ACTIONS } from '../../../utils/access';
+
+const requestId = '00000000-0000-4000-8000-000000000001';
+const goodRaw = () => ({ screens: [{ title: 'Login', blocks: [{ type: 'buttons', items: [{ label: 'Entrar', primary: true }] }] }] });
+
+function fixture() {
+  const f = {
+    role: 'owner', events: [] as string[], aiCalls: 0, charges: 0, rows: [] as any[], creates: 0, failCreateAfterInsert: false,
+    raw: goodRaw() as unknown, prompts: [] as string[],
+    project: { id: 1, documentId: 'project1', name: 'Reservas', aiWireframeBrief: 'Una reserva con aprobación', organization: { id: 2, documentId: 'org1' } } as any,
+  };
+  const authorize = createTenantAccessPolicy({
+    getUserMemberships: async () => [{ organization: { documentId: 'org1' }, organizationRole: { code: f.role } }],
+    getAllowedOrganizationDocumentIds: () => ['org1'], getAllowedAccessRoleCodes: () => [f.role],
+    getUserMembershipAccessError: async () => 'denied',
+    getUserProjectAccessScope: async () => ({ restrictedOrganizationDocumentIds: [], unrestrictedOrganizationDocumentIds: ['org1'], allowedProjectDocumentIds: [] }),
+    getOrganizationDocumentIdFromEntity: async () => 'org1', getProjectDocumentIdFromEntity: async () => 'project1',
+    getOrganizationDocumentIdFromPayload: async () => null, getProjectDocumentIdFromPayload: async () => null,
+  } as any);
+  const match = (row: any, where: any) => Object.entries(where || {}).every(([k, v]) => row[k] === v);
+  const repository = {
+    findOne: async ({ where }: any) => structuredClone(f.rows.find(row => match(row, where)) || null),
+    findMany: async ({ where, orderBy, limit }: any) => {
+      const rows = f.rows.filter(row => match(row, where));
+      if (orderBy?.generatedAt === 'desc') rows.sort((a, b) => Date.parse(b.generatedAt) - Date.parse(a.generatedAt));
+      return structuredClone(limit ? rows.slice(0, limit) : rows);
+    },
+    create: async ({ data }: any) => {
+      f.creates++;
+      f.events.push('create');
+      if (f.rows.some(row => row.requestKey === data.requestKey && row.projectKey === data.projectKey && row.organizationKey === data.organizationKey)) throw new Error('unique');
+      f.rows.push({ id: f.rows.length + 1, ...structuredClone(data) });
+      if (f.failCreateAfterInsert) throw new Error('unique request');
+      return structuredClone(f.rows[f.rows.length - 1]);
+    },
+  };
+  const strapi: any = {
+    documents: () => ({ findOne: async () => structuredClone(f.project) }),
+    db: { query: (uid: string) => { assert.equal(uid, 'api::wireframe-sketch.wireframe-sketch'); return repository; } },
+    service: (uid: string) => {
+      assert.equal(uid, 'api::plan-access.plan-access');
+      return {
+        authorizeAi: async () => { f.events.push('authorizeAi'); },
+        consumeAiUsage: async (...args: any[]) => { f.events.push('consume'); f.charges++; assert.equal(args[2], 1); },
+      };
+    },
+  };
+  const requestJson = async (prompt: string) => { f.events.push('ai'); f.aiCalls++; f.prompts.push(prompt); await new Promise(resolve => setTimeout(resolve, 5)); return f.raw; };
+  return { f, options: { strapi, authorize, requestJson } };
+}
+const input = (id = requestId) => ({ projectId: 'project1', requestId: id });
+
+test('camino feliz: autoriza el plan, llama a la IA, guarda y cobra una vez al final', async () => {
+  const { f, options } = fixture();
+  const version = await createWireframeSketchesService(options).generate(7, input());
+  assert.deepEqual(f.events, ['authorizeAi', 'ai', 'create', 'consume']);
+  assert.equal(version.id, requestId);
+  assert.ok(!Number.isNaN(Date.parse(version.createdAt)));
+  assert.equal(version.spec.screens[0].id, 's1');
+  assert.equal(f.rows.length, 1);
+  assert.equal(f.rows[0].projectKey, 'project1');
+  assert.equal(f.rows[0].organizationKey, 'org1');
+  assert.equal(f.rows[0].requestKey, requestId);
+  assert.match(f.prompts[0], /<brief>\nUna reserva con aprobación\n<\/brief>/);
+});
+
+test('repetir el mismo requestId no vuelve a llamar a la IA ni a cobrar', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  const first = await service.generate(7, input());
+  const second = await service.generate(7, input());
+  assert.deepEqual(second, first);
+  assert.equal(f.aiCalls, 1);
+  assert.equal(f.charges, 1);
+  assert.equal(f.rows.length, 1);
+});
+
+test('dos generate concurrentes con el mismo requestId hacen una sola llamada de IA', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  const [a, b] = await Promise.all([service.generate(7, input()), service.generate(7, input())]);
+  assert.deepEqual(a, b);
+  assert.equal(f.aiCalls, 1);
+  assert.equal(f.charges, 1);
+});
+
+test('una respuesta basura de la IA da ApplicationError, no guarda y no cobra', async () => {
+  const { f, options } = fixture();
+  f.raw = { screens: [{ title: 'x', blocks: [] }], secreto: 'texto' };
+  await assert.rejects(createWireframeSketchesService(options).generate(7, input()), (error: any) => {
+    assert.ok(error instanceof errors.ApplicationError);
+    assert.equal(error.message, 'La respuesta del proveedor IA no fue válida.');
+    return true;
+  });
+  assert.equal(f.rows.length, 0);
+  assert.equal(f.charges, 0);
+});
+
+test('un fallo del proveedor no guarda ni cobra y libera la cola del proyecto', async () => {
+  const { f, options } = fixture();
+  let fail = true;
+  const service = createWireframeSketchesService({ ...options, requestJson: async () => { if (fail) throw new errors.ApplicationError('AI_PROVIDER_TIMEOUT'); return goodRaw(); } });
+  await assert.rejects(service.generate(7, input()), /AI_PROVIDER_TIMEOUT/);
+  assert.equal(f.rows.length, 0);
+  assert.equal(f.charges, 0);
+  fail = false;
+  await service.generate(7, input());
+  assert.equal(f.rows.length, 1);
+  assert.equal(f.charges, 1);
+});
+
+test('sin brief guardado o con brief excesivo: ValidationError y sin llamada de IA', async () => {
+  for (const brief of [undefined, null, '', '   ', 'x'.repeat(30001), 5]) {
+    const { f, options } = fixture();
+    f.project.aiWireframeBrief = brief;
+    await assert.rejects(createWireframeSketchesService(options).generate(7, input()), (error: any) => {
+      assert.ok(error instanceof errors.ValidationError);
+      assert.equal(error.message, 'Guarda primero el brief de wireframe del proyecto.');
+      return true;
+    });
+    assert.equal(f.aiCalls, 0);
+    assert.equal(f.charges, 0);
+  }
+});
+
+test('requestId inválido o claves extra dan ValidationError sin tocar IA ni base', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  for (const bad of [null, 'x', [], {}, { projectId: 'project1' }, { projectId: 'project1', requestId: 'no-uuid' }, { projectId: 'project1', requestId, confirmedExternalSend: true }, { projectId: 'project1', requestId: 5 }]) {
+    await assert.rejects(service.generate(7, bad as any), errors.ValidationError);
+  }
+  assert.equal(f.aiCalls, 0);
+  assert.equal(f.rows.length, 0);
+});
+
+test('la autorización denegada falla sin llamar a la IA', async () => {
+  const { f, options } = fixture();
+  f.role = 'viewer';
+  await assert.rejects(createWireframeSketchesService(options).generate(7, input()), errors.ForbiddenError);
+  assert.equal(f.aiCalls, 0);
+  assert.equal(f.charges, 0);
+  assert.equal(f.rows.length, 0);
+});
+
+test('si el create falla por carrera y la fila ya existe, la devuelve sin cobrar; si no, relanza', async () => {
+  const { f, options } = fixture();
+  f.failCreateAfterInsert = true;
+  const version = await createWireframeSketchesService(options).generate(7, input());
+  assert.equal(version.id, requestId);
+  assert.equal(f.charges, 0);
+
+  const other = fixture();
+  const repo = other.options.strapi.db.query('api::wireframe-sketch.wireframe-sketch');
+  repo.create = async () => { throw new Error('db caída'); };
+  await assert.rejects(createWireframeSketchesService(other.options).generate(7, input()), /db caída/);
+  assert.equal(other.f.charges, 0);
+});
+
+test('list filtra por organización y proyecto, ordena desc, limita a 10 y omite specs inválidas', async () => {
+  const { f, options } = fixture();
+  const spec = (title: string) => ({ version: 1, frame: 'desktop', screens: [{ id: 's1', title, blocks: [{ type: 'text', lines: 2 }] }] });
+  const row = (n: number, extra: any = {}) => ({ id: n, projectKey: 'project1', organizationKey: 'org1', requestKey: `r${n}`, generatedAt: new Date(Date.UTC(2026, 0, n)).toISOString(), spec: spec(`T${n}`), ...extra });
+  for (let n = 1; n <= 12; n++) f.rows.push(row(n));
+  f.rows.push(row(20, { organizationKey: 'otra-org' }), row(21, { projectKey: 'otro-proyecto' }));
+  const { versions } = await createWireframeSketchesService(options).list(7, 'project1');
+  assert.deepEqual(versions.map(v => v.id), ['r12', 'r11', 'r10', 'r9', 'r8', 'r7', 'r6', 'r5', 'r4', 'r3']);
+  assert.equal(versions[0].createdAt, '2026-01-12T00:00:00.000Z');
+  assert.deepEqual(Object.keys(versions[0]).sort(), ['createdAt', 'id', 'spec']);
+});
+
+test('list omite filas con spec inválida dentro de la ventana y no expone su contenido', async () => {
+  const { f, options } = fixture();
+  f.rows.push(
+    { id: 1, projectKey: 'project1', organizationKey: 'org1', requestKey: 'bad', generatedAt: '2026-02-01T00:00:00.000Z', spec: { screens: 'x' } },
+    { id: 2, projectKey: 'project1', organizationKey: 'org1', requestKey: 'good', generatedAt: '2026-01-01T00:00:00.000Z', spec: goodRaw() },
+  );
+  const { versions } = await createWireframeSketchesService(options).list(7, 'project1');
+  assert.deepEqual(versions.map(v => v.id), ['good']);
+});
+
+test('controlador, rutas y acciones expuestas de los bocetos', async () => {
+  const calls: any[] = [];
+  (globalThis as any).strapi = { service: (uid: string) => { assert.equal(uid, 'api::ai.wireframe-sketches'); return { list: async (...a: any[]) => { calls.push(a); return { versions: [] }; }, generate: async (...a: any[]) => { calls.push(a); return { id: 'one' }; } }; } };
+  for (const [method, action] of [['GET', 'listProjectWireframeSketches'], ['POST', 'generateProjectWireframeSketch']] as const) {
+    const route = routes.routes.find(r => r.method === method && r.path === '/ai/project/wireframe-sketches');
+    assert.ok(route, method);
+    assert.equal(route.handler, `ai.${action}`);
+    assert.deepEqual(route.config.auth, {});
+    assert.deepEqual(route.config.policies, ['global::has-active-membership']);
+    assert.ok((EXPOSED_ACTIONS as readonly string[]).includes(`api::ai.ai.${action}`));
+    const ctx: any = { state: { user: { id: 7 } }, query: { projectId: 'project1' }, request: { body: { data: { projectId: 'project1', requestId } } } };
+    await (controller as any)[action](ctx);
+    assert.deepEqual(ctx.body, { data: method === 'GET' ? { versions: [] } : { id: 'one' } });
+    await assert.rejects((controller as any)[action]({ ...ctx, state: {} }), /Authentication/);
+  }
+  assert.deepEqual(calls, [[7, 'project1'], [7, { projectId: 'project1', requestId }]]);
+  assert.equal((EXPOSED_ACTIONS as readonly string[]).some(a => a.startsWith('api::wireframe-sketch.')), false);
+});

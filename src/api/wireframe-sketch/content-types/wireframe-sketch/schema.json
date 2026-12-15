@@ -1,0 +1,58 @@
+{
+  "kind": "collectionType",
+  "collectionName": "wireframe_sketches",
+  "info": {
+    "singularName": "wireframe-sketch",
+    "pluralName": "wireframe-sketches",
+    "displayName": "Private Wireframe Sketch"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "indexes": [
+    {
+      "name": "wireframe_sketch_request_unique",
+      "columns": [
+        "organization_key",
+        "project_key",
+        "request_key"
+      ],
+      "type": "unique"
+    }
+  ],
+  "attributes": {
+    "projectKey": {
+      "type": "string",
+      "private": true,
+      "required": true
+    },
+    "organizationKey": {
+      "type": "string",
+      "private": true,
+      "required": true
+    },
+    "requestKey": {
+      "type": "string",
+      "private": true,
+      "required": true
+    },
+    "generatedAt": {
+      "type": "datetime",
+      "required": true,
+      "private": true
+    },
+    "spec": {
+      "type": "json",
+      "required": true,
+      "private": true
+    }
+  }
+}

@@ -2900,6 +2900,57 @@ export interface ApiTestRunTestRun extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiWireframeSketchWireframeSketch
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'wireframe_sketches';
+  info: {
+    displayName: 'Private Wireframe Sketch';
+    pluralName: 'wireframe-sketches';
+    singularName: 'wireframe-sketch';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    generatedAt: Schema.Attribute.DateTime &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::wireframe-sketch.wireframe-sketch'
+    > &
+      Schema.Attribute.Private;
+    organizationKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    projectKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    requestKey: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    spec: Schema.Attribute.JSON &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface PluginContentReleasesRelease
   extends Struct.CollectionTypeSchema {
   collectionName: 'strapi_releases';
@@ -3457,6 +3508,7 @@ declare module '@strapi/strapi' {
       'api::test-plan.test-plan': ApiTestPlanTestPlan;
       'api::test-run-result.test-run-result': ApiTestRunResultTestRunResult;
       'api::test-run.test-run': ApiTestRunTestRun;
+      'api::wireframe-sketch.wireframe-sketch': ApiWireframeSketchWireframeSketch;
       'plugin::content-releases.release': PluginContentReleasesRelease;
       'plugin::content-releases.release-action': PluginContentReleasesReleaseAction;
       'plugin::i18n.locale': PluginI18NLocale;
