@@ -42,3 +42,42 @@ test('real brief service uses authorized saved About metadata, not client claims
     await assert.rejects(service.generateProjectWireframeBrief(7,input),()=>true,variant);assert.equal(prompts.length,2);assert.equal(charges,2);
   }
 });
+
+test('brief service uses the saved applicationType and ignores the one sent by the client',async t=>{
+  const keys=['GEMINI_API_KEY','VITE_GEMINI_API_KEY','GROQ_API_KEY','VITE_GROQ_API_KEY'];
+  const old=keys.map(k=>process.env[k]);keys.forEach(k=>delete process.env[k]);process.env.GROQ_API_KEY='synthetic';
+  t.after(()=>keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];}));
+  const project:any={documentId:'project1',name:'Biblioteca',coreRequirements:['Buscar libro'],organization:{documentId:'org1'},applicationType:'mobile'};
+  (globalThis as any).strapi={
+    documents:(uid:string)=>({findMany:async()=>uid.includes('membership')?[{documentId:'m',isActive:true,organization:{documentId:'org1'},organizationRole:{code:'owner'}}]:[{workspaceProjectDocumentIds:['project1']}],findOne:async()=>project}),
+    db:{query:()=>({findOne:async()=>({email:'fixture@example.invalid'})})},
+    service:()=>({authorizeAi:async()=>{},consumeAiUsage:async()=>{}}),
+  };
+  const prompts:string[]=[];
+  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{prompts.push(JSON.parse(init.body).messages.map((m:any)=>m.content).join('\n'));return new Response(JSON.stringify({choices:[{message:{content:'brief'}}]}));});
+  const service=createAiService();
+  await service.generateProjectWireframeBrief(7,{projectId:'project1',input:{name:'x',applicationType:'desktop'} as any});
+  assert.match(prompts[0],/TIPO DE APLICACIÓN: Aplicación móvil\./);
+  assert.doesNotMatch(prompts[0],/Aplicación de escritorio/);
+  delete project.applicationType;
+  await service.generateProjectWireframeBrief(7,{projectId:'project1',input:{name:'x',applicationType:'desktop'} as any});
+  assert.match(prompts[1],/TIPO DE APLICACIÓN: no definido/);
+});
+
+test('project analysis prompt includes the application type line and rule',async t=>{
+  const keys=['GEMINI_API_KEY','VITE_GEMINI_API_KEY','GROQ_API_KEY','VITE_GROQ_API_KEY'];
+  const old=keys.map(k=>process.env[k]);keys.forEach(k=>delete process.env[k]);process.env.GROQ_API_KEY='synthetic';
+  t.after(()=>keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];}));
+  (globalThis as any).strapi={
+    db:{query:()=>({findOne:async()=>({email:'fixture@example.invalid'})})},
+    service:()=>({authorizeAi:async()=>{},consumeAiUsage:async()=>{}}),
+  };
+  const prompts:string[]=[];
+  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{prompts.push(JSON.parse(init.body).messages.map((m:any)=>m.content).join('\n'));return new Response(JSON.stringify({choices:[{message:{content:'analisis'}}]}));});
+  const service=createAiService();
+  await service.analyzeProject(7,{projectId:'project1',input:{name:'Reserva',description:'Desc',applicationType:'api'}});
+  await service.analyzeProject(7,{projectId:'project1',input:{name:'Reserva',description:'Desc'}});
+  assert.match(prompts[0],/Descripcion general: Desc\nTipo de aplicación: API o servicio sin interfaz propia\n/);
+  assert.match(prompts[1],/Tipo de aplicación: No definido\n/);
+  assert.match(prompts[0],/Ten en cuenta el tipo de aplicación al valorar riesgos/);
+});

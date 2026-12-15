@@ -2028,8 +2028,13 @@ export interface ApiProjectProject extends Struct.CollectionTypeSchema {
   };
   attributes: {
     aiProjectInsights: Schema.Attribute.Text;
+    aiProjectInsightsContextHash: Schema.Attribute.String;
     aiWireframeBrief: Schema.Attribute.Text;
+    aiWireframeBriefContextHash: Schema.Attribute.String;
     applicationCreatedAt: Schema.Attribute.Date;
+    applicationType: Schema.Attribute.Enumeration<
+      ['web', 'mobile', 'web_mobile', 'api', 'desktop']
+    >;
     bugs: Schema.Attribute.Relation<'oneToMany', 'api::bug.bug'>;
     businessRules: Schema.Attribute.Text;
     contractNumber: Schema.Attribute.String;

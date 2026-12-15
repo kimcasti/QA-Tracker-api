@@ -1,6 +1,7 @@
 import { errors } from '@strapi/utils';
 import { buildWireframeBriefPrompt, normalizeWireframeBriefInput, type WireframeBriefInput } from './wireframe-prompt';
 import { authorizeWireframeProject } from './wireframe-scope';
+import { applicationTypeLabel } from '../../project/application-type';
 import { normalizeGeminiError } from '../../../utils/ai-provider-errors';
 
 const GEMINI_MODEL = 'gemini-3.5-flash';
@@ -13,6 +14,7 @@ type ProjectInsightInput = {
   purpose?: string;
   coreRequirements?: string[];
   businessRules?: string;
+  applicationType?: string;
 };
 
 type ExecutionRecommendationCandidate = {
@@ -1076,6 +1078,7 @@ async function withAiFallback<T>(
 function buildProjectContext(input: ProjectInsightInput) {
   return `Proyecto: ${input.name}
 Descripcion general: ${input.description || 'No definida'}
+Tipo de aplicación: ${applicationTypeLabel(input.applicationType) || 'No definido'}
 Objetivo del proyecto:
 ${input.purpose || 'No definido'}
 
@@ -1459,6 +1462,7 @@ Reglas:
 - Enfatiza hallazgos que ayuden a planificar, priorizar y alinear al equipo.
 - No inventes integraciones técnicas no mencionadas.
 - Si falta información, dilo como supuesto o pregunta abierta.
+- Ten en cuenta el tipo de aplicación al valorar riesgos, alcance de pruebas y recomendaciones. Si no está definido, no lo supongas: inclúyelo en las preguntas para validar con el cliente.
 
 Responde solo con Markdown.`;
 
@@ -1475,7 +1479,7 @@ Responde solo con Markdown.`;
     payload: { projectId: string; input: WireframeBriefInput },
   ) {
     const project = await authorizeWireframeProject(strapi, userId, payload.projectId, true);
-    const input = normalizeWireframeBriefInput({ name: project.name, description: project.description ?? undefined, purpose: project.purpose ?? undefined, coreRequirements: project.coreRequirements ?? [], businessRules: project.businessRules ?? undefined });
+    const input = normalizeWireframeBriefInput({ name: project.name, description: project.description ?? undefined, purpose: project.purpose ?? undefined, coreRequirements: project.coreRequirements ?? [], businessRules: project.businessRules ?? undefined, applicationType: project.applicationType ?? undefined });
     if (project.aiProjectInsights != null && (typeof project.aiProjectInsights !== 'string' || project.aiProjectInsights.length > 20000)) {
       throw new errors.ValidationError('Invalid persisted project analysis.');
     }

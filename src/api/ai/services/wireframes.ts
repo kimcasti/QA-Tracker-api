@@ -103,7 +103,7 @@ export function createWireframesService(options: Options) {
         }
         if(revision){
           if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
-          const inputSnapshot=normalizeWireframeBriefInput({name:project.name,description:project.description ?? undefined,purpose:project.purpose ?? undefined,coreRequirements:project.coreRequirements ?? [],businessRules:project.businessRules ?? undefined});
+          const inputSnapshot=normalizeWireframeBriefInput({name:project.name,description:project.description ?? undefined,purpose:project.purpose ?? undefined,coreRequirements:project.coreRequirements ?? [],businessRules:project.businessRules ?? undefined,applicationType:project.applicationType ?? undefined});
           await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
           const actual=await strapi.db.transaction(async()=>{
             // Strapi 5 propagates this transaction implicitly through AsyncLocalStorage to query().

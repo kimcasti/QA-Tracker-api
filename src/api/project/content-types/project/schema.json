@@ -54,6 +54,16 @@
     "aiWireframeBrief": {
       "type": "text"
     },
+    "aiProjectInsightsContextHash": {
+      "type": "string"
+    },
+    "aiWireframeBriefContextHash": {
+      "type": "string"
+    },
+    "applicationType": {
+      "type": "enumeration",
+      "enum": ["web", "mobile", "web_mobile", "api", "desktop"]
+    },
     "serviceBillingPhases": {
       "type": "text"
     },

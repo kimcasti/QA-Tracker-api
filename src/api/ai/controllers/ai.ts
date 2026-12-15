@@ -1,5 +1,6 @@
 import { errors } from '@strapi/utils';
 import { normalizeWireframeBriefInput } from '../services/wireframe-prompt';
+import { isApplicationType } from '../../project/application-type';
 
 type ProjectInsightInput = {
   name: string;
@@ -7,6 +8,7 @@ type ProjectInsightInput = {
   purpose?: string;
   coreRequirements?: string[];
   businessRules?: string;
+  applicationType?: string;
 };
 
 type ExecutionRecommendationCandidate = {
@@ -264,6 +266,7 @@ export default {
         ? data.coreRequirements.map((item: unknown) => String(item))
         : [],
       businessRules: data.businessRules ? String(data.businessRules) : undefined,
+      ...(isApplicationType(data.applicationType) ? { applicationType: data.applicationType } : {}),
     } satisfies ProjectInsightInput;
 
     if (!input.name) {

@@ -7,6 +7,7 @@ import {
   assertOrganizationFeatureAvailable,
   assertOrganizationLimitAvailable,
 } from '../../../utils/plan-enforcement';
+import { isApplicationType } from '../application-type';
 import {
   getAllowedOrganizationDocumentIds,
   getUserMemberships,
@@ -27,6 +28,9 @@ type ProjectPayload = {
   businessRules?: string;
   aiProjectInsights?: string;
   aiWireframeBrief?: string;
+  aiProjectInsightsContextHash?: string;
+  aiWireframeBriefContextHash?: string;
+  applicationType?: string | null;
   serviceBillingPhases?: unknown;
   proposalType?: 'phases' | 'services' | 'mixed' | null;
   proposalSentAt?: string | null;
@@ -116,6 +120,26 @@ function normalizeApplicationCreatedAt(value?: string | null) {
   return raw;
 }
 
+function normalizeApplicationType(value: unknown) {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+
+  if (!isApplicationType(value)) {
+    throw new errors.ValidationError('El tipo de aplicación no es válido.');
+  }
+
+  return value;
+}
+
+function normalizeContextHash(value: unknown, aiText: unknown) {
+  if (!aiText || typeof value !== 'string' || !/^[a-f0-9]{8,64}$/.test(value)) {
+    return '';
+  }
+
+  return value;
+}
+
 function normalizeProjectData(payload: ProjectPayload) {
   const normalizedServiceBillingPhases = Array.isArray(payload.serviceBillingPhases)
     ? JSON.stringify(payload.serviceBillingPhases)
@@ -137,6 +161,15 @@ function normalizeProjectData(payload: ProjectPayload) {
     businessRules: payload.businessRules || '',
     aiProjectInsights: payload.aiProjectInsights || '',
     aiWireframeBrief: payload.aiWireframeBrief || '',
+    aiProjectInsightsContextHash: normalizeContextHash(
+      payload.aiProjectInsightsContextHash,
+      payload.aiProjectInsights,
+    ),
+    aiWireframeBriefContextHash: normalizeContextHash(
+      payload.aiWireframeBriefContextHash,
+      payload.aiWireframeBrief,
+    ),
+    applicationType: normalizeApplicationType(payload.applicationType),
     serviceBillingPhases: normalizedServiceBillingPhases,
     proposalType: payload.proposalType || null,
     proposalSentAt: payload.proposalSentAt || null,
@@ -366,6 +399,10 @@ export function createProjectController(input: CreateProjectControllerInput) {
       // Clientes antiguos no envían esta clave: no deben borrar el valor guardado.
       if (!Object.prototype.hasOwnProperty.call(payload, 'applicationCreatedAt')) {
         delete updateData.applicationCreatedAt;
+      }
+
+      if (!Object.prototype.hasOwnProperty.call(payload, 'applicationType')) {
+        delete updateData.applicationType;
       }
 
       const updated = await input.strapi.documents('api::project.project').update({

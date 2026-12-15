@@ -10,6 +10,26 @@ test('brief validates project context and ignores obsolete approval fields', asy
   assert.deepEqual(module.normalizeWireframeBriefInput({name:' x ',confirmedConclusions:['obsolete'],aiProjectInsights:'client analysis'}), {name:'x',coreRequirements:[]});
 });
 
+test('brief normalizer keeps a valid applicationType and omits invalid or missing ones', async () => {
+  const module = await import('./wireframe-prompt');
+  assert.deepEqual(module.normalizeWireframeBriefInput({name:'x',applicationType:'web_mobile'}), {name:'x',coreRequirements:[],applicationType:'web_mobile'});
+  for (const applicationType of ['tablet', '', null, 7, undefined]) {
+    const result = module.normalizeWireframeBriefInput({name:'x',applicationType});
+    assert.equal('applicationType' in result, false);
+    assert.deepEqual(result, {name:'x',coreRequirements:[]});
+  }
+});
+
+test('brief prompt includes the application type label or declares it undefined', async () => {
+  const module = await import('./wireframe-prompt');
+  const typed = module.buildWireframeBriefPrompt({name:'Reserva', applicationType:'mobile'});
+  assert.match(typed, /TIPO DE APLICACIÓN: Aplicación móvil\./);
+  assert.match(typed, /"applicationType":"Aplicación móvil"/);
+  const untyped = module.buildWireframeBriefPrompt({name:'Reserva'});
+  assert.match(untyped, /TIPO DE APLICACIÓN: no definido/);
+  assert.doesNotMatch(untyped, /"applicationType"/);
+});
+
 test('project information is primary and optional analysis is support, without manual approval', async () => {
   const module = await import('./wireframe-prompt').catch(() => null);
   assert.ok(module?.buildWireframeBriefPrompt, 'brief prompt builder must exist');

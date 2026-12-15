@@ -174,6 +174,9 @@ test('project create persists normalized payload for authorized users', async ()
     businessRules: '',
     aiProjectInsights: 'Resumen',
     aiWireframeBrief: '',
+    aiProjectInsightsContextHash: '',
+    aiWireframeBriefContextHash: '',
+    applicationType: null,
     serviceBillingPhases: JSON.stringify([{ name: 'descubrimiento' }]),
     proposalType: null,
     proposalSentAt: null,
@@ -320,6 +323,93 @@ test('project update with applicationCreatedAt null sends null', async () => {
 
   assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'applicationCreatedAt'), true);
   assert.equal(captured.update.data.applicationCreatedAt, null);
+});
+
+test('project stores a valid applicationType on create and update', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  for (const value of ['web', 'mobile', 'web_mobile', 'api', 'desktop']) {
+    await controller.create(createCtx({ name: 'Portal', organization: 'org-1', applicationType: value }) as any);
+    assert.equal(captured.create.data.applicationType, value);
+    await controller.update(createUpdateCtx({ name: 'Portal', applicationType: value }) as any);
+    assert.equal(captured.update.data.applicationType, value);
+  }
+});
+
+test('project rejects an invalid applicationType with the exact message', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  for (const value of ['tablet', 'WEB', 7, {}]) {
+    for (const run of [
+      () => controller.create(createCtx({ name: 'Portal', applicationType: value }) as any),
+      () => controller.update(createUpdateCtx({ name: 'Portal', applicationType: value }) as any),
+    ]) {
+      await assert.rejects(run, (error: unknown) => {
+        assert.ok(error instanceof errors.ValidationError);
+        assert.equal((error as Error).message, 'El tipo de aplicación no es válido.');
+        return true;
+      });
+    }
+  }
+
+  assert.equal(captured.create, undefined);
+  assert.equal(captured.update, undefined);
+});
+
+test('project update without applicationType key keeps it; null or empty clears it', async () => {
+  const captured: { update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal' }) as any);
+  assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'applicationType'), false);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', applicationType: null }) as any);
+  assert.equal(captured.update.data.applicationType, null);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', applicationType: '' }) as any);
+  assert.equal(captured.update.data.applicationType, null);
+});
+
+test('project AI context hashes are kept only when valid and the AI text exists', async () => {
+  const captured: { create?: any } = {};
+  const controller = createProjectController({
+    strapi: ({
+      documents(uid: string) {
+        if (uid === 'api::organization.organization') {
+          return { findOne: async () => ({ documentId: 'org-1', plan: 'growth', planStatus: 'active' }) };
+        }
+        return { create: async (input: Record<string, unknown>) => { captured.create = input; return { documentId: 'p' }; } };
+      },
+    } as any),
+    dependencies: {
+      getUserMemberships: async () =>
+        [{ organization: { documentId: 'org-1' }, organizationRole: { code: 'qa-lead' } }] as any,
+      assertOrganizationLimitAvailable: async () => ({ effectivePlan: 'growth' }),
+      assertOrganizationFeatureAvailable: async () => ({ effectivePlan: 'growth' }),
+    },
+  });
+  const hash = 'abcdef0123456789';
+
+  await controller.create(createCtx({
+    name: 'P', organization: 'org-1',
+    aiProjectInsights: 'texto', aiProjectInsightsContextHash: hash,
+    aiWireframeBrief: 'brief', aiWireframeBriefContextHash: 'ZZ-no-valido',
+  }) as any);
+  assert.equal(captured.create.data.aiProjectInsightsContextHash, hash);
+  assert.equal(captured.create.data.aiWireframeBriefContextHash, '');
+
+  await controller.create(createCtx({
+    name: 'P', organization: 'org-1',
+    aiProjectInsights: '', aiProjectInsightsContextHash: hash,
+    aiWireframeBrief: 'brief', aiWireframeBriefContextHash: 123,
+  }) as any);
+  assert.equal(captured.create.data.aiProjectInsightsContextHash, '');
+  assert.equal(captured.create.data.aiWireframeBriefContextHash, '');
+
+  await controller.create(createCtx({ name: 'P', organization: 'org-1', aiWireframeBrief: 'b', aiWireframeBriefContextHash: 'abc' }) as any);
+  assert.equal(captured.create.data.aiWireframeBriefContextHash, '');
 });
 
 test('project accepts tomorrow (UTC) but rejects the day after tomorrow', async () => {
