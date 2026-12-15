@@ -18,13 +18,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      QA_SECURITY_SCRATCH: ${{ runner.temp }}
     defaults:
       run:
         working-directory: packages/qa-tracker-playwright
     steps:
       - uses: actions/checkout@v4
+      - name: Point QA_SECURITY_SCRATCH at the runner temp directory
+        run: echo "QA_SECURITY_SCRATCH=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
