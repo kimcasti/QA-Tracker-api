@@ -200,8 +200,11 @@ export function createTenantAccessPolicy(
       sourceOrganizationId = await dependencies.getOrganizationDocumentIdFromEntity(
         strapi, sourceContentTypeUid, sourceDocumentId);
       if (!sourceOrganizationId) throw new errors.NotFoundError('Tenant resource not found.');
-      sourceProjectId = await dependencies.getProjectDocumentIdFromEntity(
-        strapi, sourceContentTypeUid, sourceDocumentId);
+      // Types without a project relation (e.g. personal notes) must not populate `project`.
+      if (PROJECT_SCOPED_CONTENT_TYPES.has(sourceContentTypeUid)) {
+        sourceProjectId = await dependencies.getProjectDocumentIdFromEntity(
+          strapi, sourceContentTypeUid, sourceDocumentId);
+      }
       authorize(sourceOrganizationId, sourceProjectId);
       if (parentDocumentId) {
         if (!sourceProjectId) throw new errors.ValidationError('Parent project is required.');
