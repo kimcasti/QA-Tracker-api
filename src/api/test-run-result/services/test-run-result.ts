@@ -2,6 +2,7 @@ import tenantAccess from '../../../policies/tenant-access';
 import { ENGINEERING_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { assertTestRunNotLockedByPublicUat, PUBLIC_UAT_SESSION_RESPONSE_FIELDS } from '../../../utils/public-uat-lock';
 import {
   extractConnectedDocumentId,
   getAllowedOrganizationDocumentIds,
@@ -67,6 +68,7 @@ const syncedTestRunPopulate = {
   project: true,
   sprint: true,
   publicUatSession: {
+    fields: PUBLIC_UAT_SESSION_RESPONSE_FIELDS,
     populate: {
       externalParticipant: true,
     },
@@ -433,6 +435,7 @@ export async function syncBatchTestRunResults(userId: number, payload: BatchTest
   await tenantAccess({ state: { user: { id: userId } }, params: { documentId: testRunDocumentId },
     request: { method: 'POST', body: { data: {} } } },
     { contentTypeUid: 'api::test-run.test-run', allowedRoles: ENGINEERING_ROLES }, { strapi });
+  await assertTestRunNotLockedByPublicUat(strapi, testRunDocumentId, testRun.organization?.documentId);
 
   const projectDocumentId = testRun.project?.documentId ?? null;
   for (const [key, expected] of [['project', projectDocumentId], ['organization', testRun.organization?.documentId]] as const) {

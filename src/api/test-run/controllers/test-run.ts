@@ -5,6 +5,7 @@ import { ENGINEERING_ROLES, READ_ROLES } from '../../../utils/access';
 import { buildTenantScopedQuery, findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { assertTestRunNotLockedByPublicUat } from '../../../utils/public-uat-lock';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -358,6 +359,7 @@ export default factories.createCoreController('api::test-run.test-run', () => ({
       project: payload.project ?? existing.project?.documentId,
       organization: payload.organization ?? existing.organization?.documentId,
     });
+    await assertTestRunNotLockedByPublicUat(strapi, documentId, organizationDocumentId);
     const sprintDocumentId = await resolveSprintDocumentId(
       payload.sprint,
       projectDocumentId,

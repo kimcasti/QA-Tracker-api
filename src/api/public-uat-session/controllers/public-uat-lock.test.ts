@@ -101,3 +101,8 @@ test('unlocked active UAT sessions complete and finalize the test run', async ()
     assert.equal(writes[1].data.status, 'final');
   });
 });
+
+test('tokenHash is a private attribute so REST responses never return it', async () => {
+  const { default: schema } = await import('../content-types/public-uat-session/schema.json');
+  assert.equal((schema.attributes as any).tokenHash.private, true);
+});

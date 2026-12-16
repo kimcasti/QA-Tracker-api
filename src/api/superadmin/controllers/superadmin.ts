@@ -2,6 +2,7 @@ import { errors } from '@strapi/utils';
 import { createInvitationSecret, rotateInvitationSecretAndSend } from '../../../utils/invitation-tokens';
 import { sendOrganizationInvitationEmail } from '../../../utils/mail';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
+import { planSatisfiesRequest } from '../../../utils/billing-plan';
 import {
   ensureOrganizationKeepsOwner,
   setUserBlockedState,
@@ -854,6 +855,20 @@ export default {
 
     if (!billingRequestOrganizationDocumentId) {
       throw new errors.ValidationError('Billing request organization is not valid.');
+    }
+
+    if (
+      nextStatus === 'fulfilled' &&
+      !planSatisfiesRequest(billingRequest.organization?.plan, billingRequest.requestedPlan)
+    ) {
+      throw new errors.ValidationError(
+        'The organization plan does not match the requested plan. Apply the requested plan before fulfilling the request.',
+        {
+          code: 'BILLING_REQUEST_PLAN_NOT_APPLIED',
+          requestedPlan: billingRequest.requestedPlan || null,
+          organizationPlan: billingRequest.organization?.plan || null,
+        },
+      );
     }
 
     const handledAt = new Date().toISOString();

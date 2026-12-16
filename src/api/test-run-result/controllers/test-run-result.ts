@@ -3,6 +3,7 @@ import { ENGINEERING_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { assertTestRunNotLockedByPublicUat, PUBLIC_UAT_SESSION_RESPONSE_FIELDS } from '../../../utils/public-uat-lock';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -68,6 +69,7 @@ const syncedTestRunPopulate = {
   project: true,
   sprint: true,
   publicUatSession: {
+    fields: PUBLIC_UAT_SESSION_RESPONSE_FIELDS,
     populate: {
       externalParticipant: true,
     },
@@ -432,6 +434,7 @@ export default factories.createCoreController('api::test-run-result.test-run-res
     }
 
     const organizationDocumentId = await resolveOrganizationDocumentId(userId, payload);
+    await assertTestRunNotLockedByPublicUat(strapi, testRunDocumentId, organizationDocumentId);
     const functionalityDocumentId = await resolveFunctionalityDocumentId(
       payload.functionality,
       projectDocumentId,
@@ -504,6 +507,11 @@ export default factories.createCoreController('api::test-run-result.test-run-res
       project: payload.project ?? existing.project?.documentId,
       organization: payload.organization ?? existing.organization?.documentId,
     });
+    // Lock on the run the result belongs to, and on the destination run if the payload moves it.
+    await assertTestRunNotLockedByPublicUat(strapi, existing.testRun?.documentId, organizationDocumentId);
+    if (testRunDocumentId !== existing.testRun?.documentId) {
+      await assertTestRunNotLockedByPublicUat(strapi, testRunDocumentId, organizationDocumentId);
+    }
 
     const functionalityDocumentId = await resolveFunctionalityDocumentId(
       payload.functionality,

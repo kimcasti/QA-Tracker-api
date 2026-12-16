@@ -19,7 +19,8 @@
     "tokenHash": {
       "type": "string",
       "required": true,
-      "unique": true
+      "unique": true,
+      "private": true
     },
     "expiresAt": {
       "type": "datetime"
