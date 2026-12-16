@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { createMembershipAccessError } from '../utils/access-errors';
 import { getUserMembershipAccessError, getUserMemberships } from '../utils/tenant';
 
 type PolicyContext = {
@@ -35,7 +36,7 @@ export function createHasActiveMembershipPolicy(
     const memberships = await dependencies.getUserMemberships(strapi, user.id);
 
     if (memberships.length === 0) {
-      throw new errors.ForbiddenError(
+      throw createMembershipAccessError(
         await dependencies.getUserMembershipAccessError(strapi, user.id),
       );
     }

@@ -14,6 +14,7 @@ export default {
       handler: 'organization-team.current',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -22,6 +23,7 @@ export default {
       handler: 'organization-team.invite',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -30,6 +32,7 @@ export default {
       handler: 'organization-team.updateMemberRole',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -38,6 +41,7 @@ export default {
       handler: 'organization-team.updateMemberProjects',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -46,6 +50,7 @@ export default {
       handler: 'organization-team.deactivateMember',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -54,6 +59,7 @@ export default {
       handler: 'organization-team.reactivateMember',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -62,6 +68,7 @@ export default {
       handler: 'organization-team.resendInvitation',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
     {
@@ -70,6 +77,7 @@ export default {
       handler: 'organization-team.cancelInvitation',
       config: {
         auth: {},
+        policies: ['global::has-active-membership'],
       },
     },
   ],

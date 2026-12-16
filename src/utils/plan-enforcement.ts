@@ -1,4 +1,5 @@
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from './access-errors';
 import {
   canUsePlanFeature,
   canUsePlanReport,
@@ -156,7 +157,11 @@ export async function assertOrganizationLimitAvailable(input: {
       : await countOrganizationUsageForLimit(input.organizationDocumentId, input.limitKey);
 
   if (currentCount >= limit) {
-    throw new errors.ForbiddenError(buildLimitReachedMessage(limit, input.resourceLabel, effectivePlan));
+    throw createAccessError(
+      ACCESS_ERROR_CODES.PLAN_LIMIT_REACHED,
+      buildLimitReachedMessage(limit, input.resourceLabel, effectivePlan),
+      { limitKey: input.limitKey, limit, plan: effectivePlan },
+    );
   }
 
   return {
@@ -175,7 +180,11 @@ export async function assertOrganizationFeatureAvailable(input: {
   const { organization, effectivePlan } = await getOrganizationPlanContext(input.organizationDocumentId);
 
   if (!canUsePlanFeature(effectivePlan, input.feature)) {
-    throw new errors.ForbiddenError(buildFeatureUnavailableMessage(input.featureLabel, effectivePlan));
+    throw createAccessError(
+      ACCESS_ERROR_CODES.PLAN_FEATURE_UNAVAILABLE,
+      buildFeatureUnavailableMessage(input.featureLabel, effectivePlan),
+      { plan: effectivePlan },
+    );
   }
 
   return {
@@ -192,7 +201,11 @@ export async function assertOrganizationReportAvailable(input: {
   const { organization, effectivePlan } = await getOrganizationPlanContext(input.organizationDocumentId);
 
   if (!canUsePlanReport(effectivePlan, input.report)) {
-    throw new errors.ForbiddenError(buildReportUnavailableMessage(input.reportLabel, effectivePlan));
+    throw createAccessError(
+      ACCESS_ERROR_CODES.PLAN_FEATURE_UNAVAILABLE,
+      buildReportUnavailableMessage(input.reportLabel, effectivePlan),
+      { plan: effectivePlan },
+    );
   }
 
   return {

@@ -1,4 +1,10 @@
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
+import {
+  createInvitationEmailError,
+  describeMailError,
+  trackInvitationSend,
+} from '../../../utils/invitation-email-errors';
 import { createInvitationSecret, verifyInvitationProof, rotateInvitationSecretAndSend } from '../../../utils/invitation-tokens';
 import { ADMIN_ROLES, OWNER_ROLES } from '../../../utils/access';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
@@ -369,7 +375,7 @@ async function ensureManageAccess(userId: number) {
   const teamContext = await getActiveTeamContext(userId);
 
   if (!teamContext.canManage) {
-    throw new errors.ForbiddenError('Only Owner or QA Lead can manage organization access.');
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner or QA Lead can manage organization access.');
   }
 
   return teamContext;
@@ -379,7 +385,7 @@ async function ensureOwnerAccess(userId: number) {
   const teamContext = await getActiveTeamContext(userId);
 
   if (!OWNER_ROLES.includes(teamContext.currentRoleCode as any)) {
-    throw new errors.ForbiddenError('Only Owner can invite, change roles or deactivate access.');
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner can invite, change roles or deactivate access.');
   }
 
   return teamContext;
@@ -629,18 +635,14 @@ export function createInviteHandler(input: CreateInviteHandlerInput) {
       });
     } catch (mailError) {
       input.strapi.log.error(
-        `[organization-team] Failed to send invitation email to ${email}: ${
-          mailError instanceof Error ? mailError.message : String(mailError)
-        }`,
+        `[organization-team] Failed to send invitation email to ${email}: ${describeMailError(mailError)}`,
       );
 
       await input.strapi.documents('api::organization-invitation.organization-invitation' as any).delete({
         documentId: invitationDocumentId,
       });
 
-      throw new errors.ApplicationError(
-        mailError instanceof Error ? mailError.message : 'The invitation email could not be sent.',
-      );
+      throw createInvitationEmailError('create');
     }
 
     // Sending an invitation does not recover a globally blocked account or change
@@ -1062,8 +1064,7 @@ export default {
       getInvitationProjectDocumentIds(invitation),
     );
 
-    try {
-      await rotateInvitationSecretAndSend(strapi, invitationDocumentId, invitationToken => sendInvitationEmail({
+    const tracked = trackInvitationSend((invitationToken: string) => sendInvitationEmail({
         invitationDocumentId,
         invitationToken,
         recipientEmail: invitation.email,
@@ -1075,16 +1076,19 @@ export default {
         inviterName: ctx.state.user?.username,
         invitationStatus: 'resent',
       }));
-    } catch (mailError) {
+
+    try {
+      await rotateInvitationSecretAndSend(strapi, invitationDocumentId, tracked.send);
+    } catch (error) {
+      // Only a mail failure is disguised; any other error (already accepted, invalid proof)
+      // keeps its own message.
+      if (!tracked.isSendFailure(error)) throw error;
+
       strapi.log.error(
-        `[organization-team] Failed to resend invitation email to ${invitation.email}: ${
-          mailError instanceof Error ? mailError.message : String(mailError)
-        }`,
+        `[organization-team] Failed to resend invitation email to ${invitation.email}: ${describeMailError(error)}`,
       );
 
-      throw new errors.ApplicationError(
-        mailError instanceof Error ? mailError.message : 'The invitation email could not be sent.',
-      );
+      throw createInvitationEmailError('resend');
     }
 
     ctx.body = await buildTeamPayload(userId);

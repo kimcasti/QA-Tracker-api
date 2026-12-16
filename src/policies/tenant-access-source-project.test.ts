@@ -81,6 +81,7 @@ test('tenant-access still blocks personal notes from another organization', asyn
     () => policy(createPolicyContext('PUT', 'note-1'), NOTE_CONFIG, { strapi: {} as any }),
     (error: Error) => {
       assert.equal(error.name, 'ForbiddenError');
+      assert.ok(!(error instanceof errors.PolicyError));
       assert.match(error.message, /Cross-organization access is not allowed\./);
       return true;
     },
@@ -107,7 +108,8 @@ test('tenant-access still resolves the project for project-scoped types and enfo
       { strapi: {} as any },
     ),
     (error: Error) => {
-      assert.equal(error.name, 'ForbiddenError');
+      assert.ok(error instanceof errors.PolicyError);
+      assert.equal((error as any).details.code, 'PROJECT_NOT_ASSIGNED');
       assert.match(error.message, /Your role is not assigned to this project\./);
       return true;
     },

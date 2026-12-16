@@ -155,7 +155,13 @@ test('assertOrganizationLimitAvailable blocks creation when the plan limit is al
             resourceLabel: 'funcionalidades',
           }),
         (error: unknown) => {
-          assert.ok(error instanceof errors.ForbiddenError);
+          assert.ok(error instanceof errors.PolicyError);
+          assert.deepEqual((error as any).details, {
+            code: 'PLAN_LIMIT_REACHED',
+            limitKey: 'features',
+            limit: 100,
+            plan: 'starter',
+          });
           assert.match(
             (error as Error).message,
             /límite de 100 funcionalidades del plan Starter/i,
@@ -211,7 +217,8 @@ test('assertOrganizationFeatureAvailable rejects AI features for starter plans',
             featureLabel: 'funciones de IA',
           }),
         (error: unknown) => {
-          assert.ok(error instanceof errors.ForbiddenError);
+          assert.ok(error instanceof errors.PolicyError);
+          assert.deepEqual((error as any).details, { code: 'PLAN_FEATURE_UNAVAILABLE', plan: 'starter' });
           assert.match((error as Error).message, /no incluye funciones de IA/i);
           return true;
         },
@@ -238,6 +245,38 @@ test('assertOrganizationReportAvailable allows growth-only reports when the orga
 
       assert.equal(result.effectivePlan, 'growth');
       assert.equal(result.organization.documentId, 'org-growth');
+    },
+  );
+});
+
+test('assertOrganizationLimitAvailable exposes the users limit with its details', async () => {
+  await withMockStrapi(
+    createMockStrapi({
+      organization: { documentId: 'org-1', plan: 'starter', planStatus: 'active' },
+      counts: {
+        'api::organization-membership.organization-membership': 4,
+        'api::organization-invitation.organization-invitation': 1,
+      },
+    }),
+    async () => {
+      await assert.rejects(
+        () =>
+          assertOrganizationLimitAvailable({
+            organizationDocumentId: 'org-1',
+            limitKey: 'users',
+            resourceLabel: 'usuarios',
+          }),
+        (error: unknown) => {
+          assert.ok(error instanceof errors.PolicyError);
+          const details = (error as any).details;
+          assert.equal(details.code, 'PLAN_LIMIT_REACHED');
+          assert.equal(details.limitKey, 'users');
+          assert.equal(details.plan, 'starter');
+          assert.equal(typeof details.limit, 'number');
+          assert.match((error as Error).message, /usuarios del plan Starter/i);
+          return true;
+        },
+      );
     },
   );
 });

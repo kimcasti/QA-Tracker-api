@@ -1,6 +1,7 @@
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { getEffectivePlan } from '../../../utils/subscription';
@@ -246,7 +247,7 @@ export async function ensureProjectAccess(
     !projectAccessScope.unrestrictedOrganizationDocumentIds.includes(project.organization?.documentId) &&
     !projectAccessScope.allowedProjectDocumentIds.includes(project.documentId)
   ) {
-    throw new errors.ForbiddenError('Your role is not assigned to this project.');
+    throw createAccessError(ACCESS_ERROR_CODES.PROJECT_NOT_ASSIGNED, 'Your role is not assigned to this project.');
   }
 
   return project;
@@ -296,7 +297,7 @@ async function ensureProjectCreationAllowed(
   }
 
   if (!dependencies.adminRoles.includes(roleCode as any)) {
-    throw new errors.ForbiddenError('Only Owner or QA Lead can create projects.');
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner or QA Lead can create projects.');
   }
 
   const organization = await input.strapi.documents('api::organization.organization').findOne({

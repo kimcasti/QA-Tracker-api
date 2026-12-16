@@ -1,4 +1,5 @@
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ENGINEERING_ROLES } from '../../../utils/access';
 import {
   getAllowedOrganizationDocumentIds,
@@ -107,14 +108,14 @@ export async function ensureEngineeringProjectAccess(userId: number, project: Ac
   }
 
   if (!allowedRoles.some(role => ENGINEERING_ROLES.includes(role as any))) {
-    throw new errors.ForbiddenError('Only engineering roles can manage automation runs.');
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only engineering roles can manage automation runs.');
   }
 
   if (
     projectAccessScope.restrictedOrganizationDocumentIds.includes(organizationDocumentId) &&
     !projectAccessScope.allowedProjectDocumentIds.includes(project.documentId)
   ) {
-    throw new errors.ForbiddenError('Your role is not assigned to this project.');
+    throw createAccessError(ACCESS_ERROR_CODES.PROJECT_NOT_ASSIGNED, 'Your role is not assigned to this project.');
   }
 
   return {

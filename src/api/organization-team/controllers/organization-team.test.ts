@@ -158,7 +158,9 @@ test('organization-team invite deletes the invitation when email delivery fails'
       ),
     (error: unknown) => {
       assert.ok(error instanceof errors.ApplicationError);
-      assert.equal((error as Error).message, 'SMTP unavailable');
+      assert.equal((error as any).details.code, 'INVITATION_EMAIL_FAILED');
+      assert.match((error as Error).message, /la invitación no se creó/);
+      assert.equal((error as Error).message.includes('SMTP unavailable'), false);
       return true;
     },
   );
@@ -354,6 +356,89 @@ test('organization-team resend preserves global blocked state and memberships wh
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   }
+});
+
+async function runResendWithInvitation(
+  invitation: any,
+  fetchImpl: () => Promise<Response>,
+) {
+  const previousStrapi = globalThis.strapi;
+  const env = { MAILTRAP_API_TOKEN: 'unit-test-only', MAIL_FROM: 'qa@example.test',
+    INVITATION_APP_URL: 'https://app.example.test' };
+  const previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = fetchImpl as any;
+  Object.assign(process.env, env);
+  globalThis.strapi = {
+    db: {
+      query() {
+        return { findOne: async () => invitation, updateMany: async () => ({ count: 1 }) };
+      },
+    },
+    documents(uid: string) {
+      if (uid === 'api::organization-invitation.organization-invitation') {
+        return { findOne: async () => invitation, findMany: async () => [invitation] };
+      }
+      if (uid === 'api::organization-membership.organization-membership') {
+        return { findMany: async () => [{ documentId: 'owner-mem', isActive: true,
+          organization: { documentId: 'org-1', name: 'Workspace' },
+          organizationRole: { code: 'owner' } }] };
+      }
+      if (uid === 'api::organization-role.organization-role') return { findMany: async () => [] };
+      throw new Error(`Unexpected documents uid: ${uid}`);
+    },
+    log: { error() {} },
+  } as any;
+  try {
+    const ctx = { ...createCtx({}), params: { documentId: invitation.documentId } };
+    await controller.resendInvitation(ctx as any);
+  } finally {
+    globalThis.strapi = previousStrapi;
+    globalThis.fetch = previousFetch;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+}
+
+function createResendInvitation(status: string) {
+  return {
+    documentId: 'inv-resend', email: 'viewer@example.com', status,
+    tokenHash: 'ab'.repeat(32), tokenExpiresAt: '2026-01-01T00:00:00.000Z',
+    organization: { documentId: 'org-1', name: 'Workspace' },
+    organizationRole: { documentId: 'role-qa', code: 'qa-engineer', name: 'QA Engineer' },
+  };
+}
+
+test('organization-team resend hides the provider text when the email fails', async () => {
+  await assert.rejects(
+    () => runResendWithInvitation(createResendInvitation('pending'), async () => {
+      throw new Error('smtp.provider.internal rejected the token');
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof errors.ApplicationError);
+      assert.equal((error as any).details.code, 'INVITATION_EMAIL_FAILED');
+      assert.match((error as Error).message, /La invitación sigue pendiente/);
+      assert.equal((error as Error).message.includes('smtp.provider.internal'), false);
+      return true;
+    },
+  );
+});
+
+test('organization-team resend keeps the original error when it is not a mail failure', async () => {
+  let fetchCalls = 0;
+  await assert.rejects(
+    () => runResendWithInvitation(createResendInvitation('accepted'), async () => {
+      fetchCalls += 1;
+      return { ok: true } as Response;
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof errors.ValidationError);
+      assert.equal((error as Error).message, 'Invitation is already accepted.');
+      return true;
+    },
+  );
+  assert.equal(fetchCalls, 0);
 });
 
 test('organization-team updateMemberRole blocks manager/viewer role changes that require project assignment', async () => {

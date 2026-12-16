@@ -1,5 +1,10 @@
 import { errors } from '@strapi/utils';
 import { createInvitationSecret, rotateInvitationSecretAndSend } from '../../../utils/invitation-tokens';
+import {
+  createInvitationEmailError,
+  describeMailError,
+  trackInvitationSend,
+} from '../../../utils/invitation-email-errors';
 import { sendOrganizationInvitationEmail } from '../../../utils/mail';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
 import { planSatisfiesRequest } from '../../../utils/billing-plan';
@@ -521,13 +526,15 @@ export default {
         invitationStatus: 'new',
       });
     } catch (mailError) {
+      strapi.log.error(
+        `[superadmin] Failed to send invitation email to ${email}: ${describeMailError(mailError)}`,
+      );
+
       await strapi.documents('api::organization-invitation.organization-invitation' as any).delete({
         documentId: invitationDocumentId,
       });
 
-      throw new errors.ApplicationError(
-        mailError instanceof Error ? mailError.message : 'The invitation email could not be sent.',
-      );
+      throw createInvitationEmailError('create');
     }
 
     if (existingUser?.id) {
@@ -745,8 +752,7 @@ export default {
       throw new errors.NotFoundError('Invitation not found.');
     }
 
-    try {
-      await rotateInvitationSecretAndSend(strapi, invitationDocumentId, invitationToken => sendOrganizationInvitationEmail({
+    const tracked = trackInvitationSend((invitationToken: string) => sendOrganizationInvitationEmail({
         invitationDocumentId,
         invitationToken,
         recipientEmail: invitation.email,
@@ -756,10 +762,18 @@ export default {
         inviterName: ctx.state.user?.username,
         invitationStatus: 'resent',
       }));
-    } catch (mailError) {
-      throw new errors.ApplicationError(
-        mailError instanceof Error ? mailError.message : 'The invitation email could not be sent.',
+
+    try {
+      await rotateInvitationSecretAndSend(strapi, invitationDocumentId, tracked.send);
+    } catch (error) {
+      // Only a mail failure is disguised; any other error keeps its own message.
+      if (!tracked.isSendFailure(error)) throw error;
+
+      strapi.log.error(
+        `[superadmin] Failed to resend invitation email to ${invitation.email}: ${describeMailError(error)}`,
       );
+
+      throw createInvitationEmailError('resend');
     }
 
     await logSuperadminAudit({

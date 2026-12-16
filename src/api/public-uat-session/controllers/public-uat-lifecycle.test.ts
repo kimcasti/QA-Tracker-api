@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { errors } from '@strapi/utils';
 import createController from './public-uat-session';
 import internalActions from '../routes/internal-actions';
 import tenantAccess from '../../../policies/tenant-access';
@@ -391,7 +392,10 @@ for (const action of ['reopen', 'expiration']) {
         await f.invoke(action, f.ctx, true);
         assert.equal(f.ctx.body.data.documentId, f.session.documentId);
       } else {
-        await assert.rejects(f.invoke(action, f.ctx, true), { name: role === 'anonymous' ? 'UnauthorizedError' : 'ForbiddenError' });
+        // The tenant policy rejects roles with a PolicyError (a ForbiddenError subclass).
+        await assert.rejects(f.invoke(action, f.ctx, true), (error: any) => role === 'anonymous'
+          ? error.name === 'UnauthorizedError'
+          : error instanceof errors.ForbiddenError);
         assert.equal(f.writes.length, 0);
       }
     });

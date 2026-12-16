@@ -1,4 +1,5 @@
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ADMIN_ROLES } from '../../../utils/access';
 import {
   PRO_PLAN_PRICE_MONTHLY_USD,
@@ -225,7 +226,7 @@ export default () => ({
     }
 
     if (!ADMIN_ROLES.includes((activeMembership.organizationRole?.code || '') as any)) {
-      throw new errors.ForbiddenError('Only Owner or QA Lead can edit the organization.');
+      throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner or QA Lead can edit the organization.');
     }
 
     const updated = await strapi.documents('api::organization.organization').update({

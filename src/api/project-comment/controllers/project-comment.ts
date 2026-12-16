@@ -1,5 +1,6 @@
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { getUserMemberships, getUserProjectAccessScope } from '../../../utils/tenant';
 
 type ProjectCommentPayload = {
@@ -47,7 +48,7 @@ async function getProjectAccessOrThrow(userId: number, projectDocumentId: string
   if (scope.restrictedOrganizationDocumentIds.includes(project.organization.documentId) &&
       !scope.unrestrictedOrganizationDocumentIds.includes(project.organization.documentId) &&
       !scope.allowedProjectDocumentIds.includes(projectDocumentId)) {
-    throw new errors.ForbiddenError('Your role is not assigned to this project.');
+    throw createAccessError(ACCESS_ERROR_CODES.PROJECT_NOT_ASSIGNED, 'Your role is not assigned to this project.');
   }
 
   return {

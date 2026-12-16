@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError, createMembershipAccessError } from '../utils/access-errors';
 import {
   extractConnectedDocumentId,
   getUserMembershipAccessError,
@@ -108,7 +109,7 @@ export function createTenantAccessPolicy(
     );
 
     if (allowedOrganizationDocumentIds.length === 0) {
-      throw new errors.ForbiddenError(
+      throw createMembershipAccessError(
         await dependencies.getUserMembershipAccessError(strapi, user.id),
       );
     }
@@ -121,7 +122,7 @@ export function createTenantAccessPolicy(
       .filter((id): id is string => Boolean(id));
 
     if (roleOrganizationDocumentIds.length === 0) {
-      throw new errors.ForbiddenError('Your organization role cannot perform this action.');
+      throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Your organization role cannot perform this action.');
     }
 
     const bodyData = policyContext.request.body?.data ?? {};
@@ -172,12 +173,12 @@ export function createTenantAccessPolicy(
         throw new errors.ForbiddenError('Cross-organization access is not allowed.');
       }
       if (!roleOrganizationDocumentIds.includes(organizationId)) {
-        throw new errors.ForbiddenError('Your organization role cannot perform this action.');
+        throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Your organization role cannot perform this action.');
       }
       if (isProjectScoped && restrictedOrganizations.includes(organizationId) &&
           !(isExternalParticipant && !projectId) &&
           (!projectId || !projectAccessScope.allowedProjectDocumentIds.includes(projectId))) {
-        throw new errors.ForbiddenError('Your role is not assigned to this project.');
+        throw createAccessError(ACCESS_ERROR_CODES.PROJECT_NOT_ASSIGNED, 'Your role is not assigned to this project.');
       }
     };
 

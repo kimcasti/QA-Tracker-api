@@ -1,5 +1,6 @@
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ADMIN_ROLES, OWNER_ROLES, READ_ROLES } from '../../../utils/access';
 import { buildTenantScopedQuery, findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
@@ -217,8 +218,12 @@ async function ensureCycleAdminAccess(
     item => item.organization?.documentId === organizationDocumentId,
   );
 
-  if (!membership || !ADMIN_ROLES.includes((membership.organizationRole?.code || '') as any)) {
+  if (!membership) {
     throw new errors.ForbiddenError('Only Owner or QA Lead can edit regression and smoke cycles.');
+  }
+
+  if (!ADMIN_ROLES.includes((membership.organizationRole?.code || '') as any)) {
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner or QA Lead can edit regression and smoke cycles.');
   }
 }
 
@@ -235,8 +240,12 @@ async function ensureCycleOwnerAccess(
     item => item.organization?.documentId === organizationDocumentId,
   );
 
-  if (!membership || !OWNER_ROLES.includes((membership.organizationRole?.code || '') as any)) {
+  if (!membership) {
     throw new errors.ForbiddenError('Only Owner can finalize regression and smoke cycles.');
+  }
+
+  if (!OWNER_ROLES.includes((membership.organizationRole?.code || '') as any)) {
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner can finalize regression and smoke cycles.');
   }
 }
 
@@ -253,8 +262,12 @@ async function ensureCycleReopenOwnerAccess(
     item => item.organization?.documentId === organizationDocumentId,
   );
 
-  if (!membership || !OWNER_ROLES.includes((membership.organizationRole?.code || '') as any)) {
+  if (!membership) {
     throw new errors.ForbiddenError('Only Owner can reopen regression and smoke cycles.');
+  }
+
+  if (!OWNER_ROLES.includes((membership.organizationRole?.code || '') as any)) {
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner can reopen regression and smoke cycles.');
   }
 }
 

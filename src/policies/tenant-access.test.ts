@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { errors } from '@strapi/utils';
 import { createTenantAccessPolicy } from './tenant-access';
 
 function createPolicyContext(input?: Partial<{
@@ -95,8 +96,44 @@ test('tenant-access rejects users without organization access', async () => {
         { strapi: {} as any },
       ),
     (error: Error) => {
-      assert.equal(error.name, 'ForbiddenError');
+      assert.ok(error instanceof errors.PolicyError);
+      assert.equal((error as any).details.code, 'MEMBERSHIP_REQUIRED');
       assert.match(error.message, /active organization membership/i);
+      return true;
+    },
+  );
+});
+
+test('tenant-access exposes the inactive organization code', async () => {
+  const policy = createTenantAccessPolicy({
+    getUserMembershipAccessError: async () => 'Your organization is inactive.',
+    getAllowedAccessRoleCodes: () => [],
+    getAllowedOrganizationDocumentIds: () => [],
+    getOrganizationDocumentIdFromEntity: async () => null,
+    getOrganizationDocumentIdFromPayload: async () => null,
+    getProjectDocumentIdFromEntity: async () => null,
+    getProjectDocumentIdFromPayload: async () => null,
+    getUserProjectAccessScope: async () => ({
+      allowedOrganizationDocumentIds: [],
+      unrestrictedOrganizationDocumentIds: [],
+      restrictedOrganizationDocumentIds: [],
+      allowedProjectDocumentIds: [],
+      hasProjectRestrictions: false,
+    }),
+    getUserMemberships: async () => [],
+  });
+
+  await assert.rejects(
+    () =>
+      policy(
+        createPolicyContext({ userId: 1 }),
+        { contentTypeUid: 'api::project.project' },
+        { strapi: {} as any },
+      ),
+    (error: Error) => {
+      assert.ok(error instanceof errors.PolicyError);
+      assert.equal((error as any).details.code, 'ORGANIZATION_INACTIVE');
+      assert.match(error.message, /organization is inactive/i);
       return true;
     },
   );
@@ -130,7 +167,8 @@ test('tenant-access rejects roles that are not allowed for the action', async ()
         { strapi: {} as any },
       ),
     (error: Error) => {
-      assert.equal(error.name, 'ForbiddenError');
+      assert.ok(error instanceof errors.PolicyError);
+      assert.equal((error as any).details.code, 'ROLE_NOT_ALLOWED');
       assert.match(error.message, /cannot perform this action/i);
       return true;
     },
@@ -274,6 +312,8 @@ test('tenant-access blocks cross-organization payloads', async () => {
       ),
     (error: Error) => {
       assert.equal(error.name, 'ForbiddenError');
+      assert.ok(!(error instanceof errors.PolicyError));
+      assert.equal((error as any).details?.code, undefined);
       assert.match(error.message, /Cross-organization access is not allowed/i);
       return true;
     },
@@ -315,7 +355,8 @@ test('tenant-access blocks project-scoped users outside assigned projects', asyn
         { strapi: {} as any },
       ),
     (error: Error) => {
-      assert.equal(error.name, 'ForbiddenError');
+      assert.ok(error instanceof errors.PolicyError);
+      assert.equal((error as any).details.code, 'PROJECT_NOT_ASSIGNED');
       assert.match(error.message, /not assigned to this project/i);
       return true;
     },

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { sanitize, validate } from '@strapi/utils';
+import { errors, sanitize, validate } from '@strapi/utils';
 import bugController from './bug';
 import summaryRoutes from '../routes/list-summary';
 import coreRoutes from '../routes/bug';
@@ -167,7 +167,7 @@ for (const summary of [false, true]) {
     });
     const ctx: any = context(undefined, {}, 'GET');
     ctx.state.auth = { credentials: { id: 1 } };
-    const forbidden = (error: any) => error.name === 'ForbiddenError';
+    const forbidden = (error: any) => error instanceof errors.ForbiddenError;
     await assert.rejects(runReadPolicy(ctx, f.strapi, summary), forbidden);
     await assert.rejects(f.controller[action](ctx), forbidden);
     assert.equal(f.queries.length, 0);

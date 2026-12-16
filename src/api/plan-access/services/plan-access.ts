@@ -12,6 +12,8 @@ import {
 import { assertOrganizationReportAvailable } from '../../../utils/plan-enforcement';
 import { recomputeOrganizationUsageSnapshot } from '../../../utils/organization-usage';
 import { getUserMemberships } from '../../../utils/tenant';
+import { MANAGE_ROLES } from '../../../utils/access';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 
 async function findProjectByIdentifierForOrganizations(
   projectIdentifier: string,
@@ -48,7 +50,7 @@ async function findProjectByIdentifierForOrganizations(
   });
 }
 
-async function getProjectOrganizationForUser(userId: number, projectIdentifier: string) {
+async function resolveProjectAccess(userId: number, projectIdentifier: string) {
   const memberships = await getUserMemberships(strapi, userId);
   const allowedOrganizationDocumentIds = memberships
     .map(membership => membership.organization?.documentId)
@@ -73,24 +75,55 @@ async function getProjectOrganizationForUser(userId: number, projectIdentifier: 
     throw new errors.ForbiddenError('Cross-organization access is not allowed.');
   }
 
-  return project.organization;
+  const membership = memberships.find(
+    item => item.organization?.documentId === organizationDocumentId,
+  );
+
+  return {
+    organization: project.organization,
+    roleCode: membership?.organizationRole?.code || '',
+  };
+}
+
+async function getProjectOrganizationForUser(userId: number, projectIdentifier: string) {
+  return (await resolveProjectAccess(userId, projectIdentifier)).organization;
+}
+
+// AI and exports are actions, not reads: a Viewer (read-only) role cannot use them.
+// Resolves the project and its organization first, so the role is the one the user has
+// in that organization, and runs before any plan check.
+async function getProjectOrganizationForManager(userId: number, projectIdentifier: string) {
+  const { organization, roleCode } = await resolveProjectAccess(userId, projectIdentifier);
+
+  if (!MANAGE_ROLES.includes(roleCode as any)) {
+    throw createAccessError(
+      ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED,
+      'Your organization role cannot perform this action.',
+    );
+  }
+
+  return organization;
 }
 
 export default {
   async authorizeAi(userId: number, projectIdentifier: string) {
-    const organization = await getProjectOrganizationForUser(userId, projectIdentifier);
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier);
     const effectivePlan = getEffectivePlan(organization);
     const aiUsageStatus = getAIUsageStatus(organization);
 
     if (!canUseAI(organization)) {
       if (!aiUsageStatus.featureEnabled) {
-        throw new errors.ForbiddenError(
+        throw createAccessError(
+          ACCESS_ERROR_CODES.PLAN_FEATURE_UNAVAILABLE,
           'Tu plan Starter no incluye funciones de IA. Actualiza a Growth para continuar.',
+          { plan: effectivePlan },
         );
       }
 
-      throw new errors.ForbiddenError(
-        'Has alcanzado tu limite mensual de IA. Actualiza tu plan para continuar.',
+      throw createAccessError(
+        ACCESS_ERROR_CODES.AI_LIMIT_REACHED,
+        'Has alcanzado tu límite mensual de IA. Actualiza tu plan para continuar.',
+        { plan: effectivePlan, limit: aiUsageStatus.limit },
       );
     }
 
@@ -118,19 +151,23 @@ export default {
   },
 
   async authorizeExport(userId: number, projectIdentifier: string) {
-    const organization = await getProjectOrganizationForUser(userId, projectIdentifier);
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier);
     const effectivePlan = getEffectivePlan(organization);
     const exportUsageStatus = getExportUsageStatus(organization);
 
     if (!canExport(organization)) {
       if (!exportUsageStatus.featureEnabled) {
-        throw new errors.ForbiddenError(
+        throw createAccessError(
+          ACCESS_ERROR_CODES.PLAN_FEATURE_UNAVAILABLE,
           'Tu plan actual no incluye exportaciones. Actualiza a Growth para continuar.',
+          { plan: effectivePlan },
         );
       }
 
-      throw new errors.ForbiddenError(
-        'Has alcanzado tu limite mensual de exportaciones. Actualiza tu plan para continuar.',
+      throw createAccessError(
+        ACCESS_ERROR_CODES.EXPORT_LIMIT_REACHED,
+        'Has alcanzado tu límite mensual de exportaciones. Actualiza tu plan para continuar.',
+        { plan: effectivePlan, limit: exportUsageStatus.limit },
       );
     }
 
@@ -184,7 +221,7 @@ export default {
   },
 
   async consumeAiUsage(userId: number, projectIdentifier: string, amount = 1) {
-    const organization = await getProjectOrganizationForUser(userId, projectIdentifier);
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier);
     const nextUsage = incrementAIUsage(organization, amount);
 
     if (!organization?.documentId) {
@@ -208,7 +245,7 @@ export default {
   },
 
   async consumeExportUsage(userId: number, projectIdentifier: string, amount = 1) {
-    const organization = await getProjectOrganizationForUser(userId, projectIdentifier);
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier);
     const nextUsage = incrementExportUsage(organization, amount);
 
     if (!organization?.documentId) {
