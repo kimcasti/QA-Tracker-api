@@ -2,6 +2,7 @@ import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ADMIN_ROLES, OWNER_ROLES, READ_ROLES } from '../../../utils/access';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import { buildTenantScopedQuery, findTenantScoped } from '../../../utils/tenant-scoped-find';
 import {
   getAllowedOrganizationDocumentIds,
@@ -91,6 +92,12 @@ function buildTestCycleData(payload: TestCyclePayload) {
   }
 
   return data;
+}
+
+// PUT: only the keys present in the payload are saved. The totals (totalTests, passed...)
+// are plain payload fields here, not derived from the executions, so they follow the same rule.
+export function buildTestCycleUpdateData(payload: TestCyclePayload, cycleCode: string) {
+  return keepPresentKeys(buildTestCycleData({ ...payload, code: cycleCode }), payload);
 }
 
 function normalizeComparableString(value?: string | null) {
@@ -448,10 +455,10 @@ export default factories.createCoreController('api::test-cycle.test-cycle', () =
     const updated = await strapi.documents('api::test-cycle.test-cycle').update({
       documentId,
       data: {
-        ...buildTestCycleData({ ...payload, code: cycleCode }),
+        ...buildTestCycleUpdateData(payload, cycleCode),
         organization: organizationDocumentId,
         project: projectDocumentId,
-        sprint: sprintDocumentId,
+        ...(hasOwnProperty(payload, 'sprint') ? { sprint: sprintDocumentId } : {}),
       } as any,
       populate: {
         organization: true,

@@ -3,6 +3,7 @@ import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -21,6 +22,11 @@ function normalizeProjectPersonaRoleData(payload: ProjectPersonaRolePayload) {
     name: payload.name || '',
     description: payload.description || '',
   };
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildProjectPersonaRoleUpdateData(payload: ProjectPersonaRolePayload) {
+  return keepPresentKeys(normalizeProjectPersonaRoleData(payload), payload);
 }
 
 function extractRelationDocumentId(rawValue: unknown): string | null {
@@ -147,7 +153,7 @@ export default factories.createCoreController('api::project-persona-role.project
     const updated = await strapi.documents('api::project-persona-role.project-persona-role').update({
       documentId,
       data: {
-        ...normalizeProjectPersonaRoleData(payload),
+        ...buildProjectPersonaRoleUpdateData(payload),
         organization: organizationDocumentId,
         project: projectDocumentId,
       },

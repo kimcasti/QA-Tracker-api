@@ -3,6 +3,7 @@ import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -77,6 +78,21 @@ function normalizeTestPlanData(payload: TestPlanPayload) {
     attendees: payload.attendees || null,
     owner: payload.owner || null,
   };
+}
+
+const TEST_ONLY_KEYS = ['scope', 'impactModules', 'testType', 'priority', 'jiraId'] as const;
+
+// PUT: only the keys present in the payload are saved. The event type decides which fields
+// apply, so it is resolved against the stored one (a partial PUT must not turn a meeting into
+// a test); when the type changes, the type-dependent fields are recomputed as on create.
+export function buildTestPlanUpdateData(payload: TestPlanPayload, existingEventType?: string | null) {
+  const previousEventType = existingEventType || 'test';
+  const nextEventType = (payload.eventType || previousEventType) as NonNullable<TestPlanPayload['eventType']>;
+  const typeChanged = nextEventType !== previousEventType;
+
+  return keepPresentKeys(normalizeTestPlanData({ ...payload, eventType: nextEventType }), payload, {
+    always: typeChanged ? TEST_ONLY_KEYS : [],
+  });
 }
 
 async function resolveOrganizationDocumentId(userId: number, payload: TestPlanPayload) {
@@ -180,8 +196,9 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
       throw new errors.ValidationError('Test plan project is required.');
     }
 
-    const nextEventType = payload.eventType ?? (existing as any).eventType ?? 'test';
+    const nextEventType = payload.eventType || (existing as any).eventType || 'test';
     const isTestEvent = nextEventType === 'test';
+    const eventTypeChanged = nextEventType !== ((existing as any).eventType || 'test');
     const sprintDocumentId = isTestEvent
       ? extractRelationDocumentId(payload.sprint) ?? existing.sprint?.documentId ?? null
       : null;
@@ -195,10 +212,12 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
     const updated = await strapi.documents('api::test-plan.test-plan').update({
       documentId,
       data: {
-        ...normalizeTestPlanData(payload),
+        ...buildTestPlanUpdateData(payload, (existing as any).eventType),
         organization: organizationDocumentId,
         project: projectDocumentId,
-        sprint: sprintDocumentId,
+        ...(Object.prototype.hasOwnProperty.call(payload, 'sprint') || eventTypeChanged
+          ? { sprint: sprintDocumentId }
+          : {}),
       },
       populate: {
         organization: true,

@@ -4,6 +4,7 @@ import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import { getEffectivePlan } from '../../../utils/subscription';
 import {
   assertOrganizationFeatureAvailable,
@@ -200,6 +201,31 @@ function normalizeProjectData(payload: ProjectPayload) {
         : null,
     proposalOwner: payload.proposalOwner || null,
   };
+}
+
+// PUT: only the keys present in the payload are saved. A context hash is only valid for the
+// text it was computed from, so it is checked against the stored text when the payload sends
+// the hash alone, and it is cleared when the payload changes the text without a new hash.
+export function buildProjectUpdateData(
+  payload: ProjectPayload,
+  existing: Pick<ProjectPayload, 'aiProjectInsights' | 'aiWireframeBrief'> = {},
+) {
+  const own = (key: string) => Object.prototype.hasOwnProperty.call(payload, key);
+
+  return keepPresentKeys(
+    normalizeProjectData({
+      ...payload,
+      aiProjectInsights: own('aiProjectInsights') ? payload.aiProjectInsights : existing.aiProjectInsights,
+      aiWireframeBrief: own('aiWireframeBrief') ? payload.aiWireframeBrief : existing.aiWireframeBrief,
+    }),
+    payload,
+    {
+      aliases: {
+        aiProjectInsightsContextHash: ['aiProjectInsightsContextHash', 'aiProjectInsights'],
+        aiWireframeBriefContextHash: ['aiWireframeBriefContextHash', 'aiWireframeBrief'],
+      },
+    },
+  );
 }
 
 function hasAiProjectPayload(payload: ProjectPayload) {
@@ -412,22 +438,12 @@ export function createProjectController(input: CreateProjectControllerInput) {
       }
 
       const updateData: Record<string, unknown> = {
-        ...normalizeProjectData(payload),
+        ...buildProjectUpdateData(payload, {
+          aiProjectInsights: existing.aiProjectInsights,
+          aiWireframeBrief: existing.aiWireframeBrief,
+        }),
         organization: organizationDocumentId,
       };
-
-      // Clientes antiguos no envían esta clave: no deben borrar el valor guardado.
-      if (!Object.prototype.hasOwnProperty.call(payload, 'applicationCreatedAt')) {
-        delete updateData.applicationCreatedAt;
-      }
-
-      if (!Object.prototype.hasOwnProperty.call(payload, 'applicationType')) {
-        delete updateData.applicationType;
-      }
-
-      if (!Object.prototype.hasOwnProperty.call(payload, 'environments')) {
-        delete updateData.environments;
-      }
 
       const updated = await input.strapi.documents('api::project.project').update({
         documentId,

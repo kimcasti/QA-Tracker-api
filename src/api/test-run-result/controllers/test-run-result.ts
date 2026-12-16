@@ -54,7 +54,7 @@ type BatchTestRunResultSyncPayload = {
   removeMissingResults?: boolean | null;
   items?: BatchTestRunResultSyncItem[] | null;
 };
-import { syncBatchTestRunResults } from '../services/test-run-result';
+import { buildTestRunResultUpdateData, syncBatchTestRunResults } from '../services/test-run-result';
 
 const testRunResultPopulate = {
   organization: true,
@@ -532,7 +532,7 @@ export default factories.createCoreController('api::test-run-result.test-run-res
     const updated = await strapi.documents('api::test-run-result.test-run-result').update({
       documentId,
       data: {
-        ...buildTestRunResultData(
+        ...buildTestRunResultUpdateData(
           payload,
           projectDocumentId,
           functionalityDocumentId,

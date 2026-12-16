@@ -31,7 +31,8 @@ function routerSetup() {
   const strapi: any = {
     contentType: () => ({ kind: 'collectionType' }),
     documents: () => ({
-      findOne: async (args: any) => { calls.push(['findOne', args]); return { documentId: args.documentId }; },
+      findOne: async (args: any) => { calls.push(['findOne', args]); return args.documentId === 'missing' ? null : { documentId: args.documentId }; },
+      delete: async (args: any) => { calls.push(['delete', args]); return { documentId: args.documentId }; },
       update: async (args: any) => { calls.push(['update', args]); return { documentId: args.documentId }; },
     }),
   };
@@ -63,6 +64,18 @@ test('findOne and update reject a missing or malformed id with ValidationError',
     await assert.rejects(() => controller.update({ ...base }), { name: 'ValidationError' });
   }
   assert.equal(calls.length, 0);
+});
+
+test('delete removes the row, answers 204 and rejects missing or malformed ids', async () => {
+  const { calls, controller } = routerSetup();
+  const ctx: any = { params: { id: 'skgqodteg6i8gwujdm56jp2w' }, state: { user: { id: 1 } } };
+  await controller.delete(ctx);
+  assert.equal(ctx.status, 204);
+  assert.equal(ctx.body, undefined);
+  assert.deepEqual(calls.map(call => call[0]), ['findOne', 'delete']);
+  await assert.rejects(() => controller.delete({ params: { id: 'missing' }, state: {} }), { name: 'NotFoundError' });
+  await assert.rejects(() => controller.delete({ params: { id: '../x' }, state: {} }), { name: 'ValidationError' });
+  assert.equal(calls.filter(call => call[0] === 'delete').length, 1);
 });
 
 function sourceSetup(rows: any[]) {
@@ -135,6 +148,6 @@ test('widgetConfig answers only recordingEnabled and requires the verified sourc
 test('detail returns the full entity (with recording) and the status update cannot change it', async () => {
   const { calls, controller } = routerSetup();
   await controller.update({ params: { id: 'abc' }, state: { user: { id: 1 } }, request: { body: { data: { status: 'pending', recording: 'x', hasRecording: true } } } });
-  assert.deepEqual(Object.keys(calls[0][1].data).sort(), ['resolvedAt', 'resolvedBy', 'status']);
+  assert.deepEqual(Object.keys(calls[0][1].data).sort(), ['status']);
   assert.equal(calls[0][1].fields.includes('recording'), false);
 });

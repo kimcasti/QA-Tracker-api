@@ -65,6 +65,15 @@ export default factories.createCoreController(OBSERVATION_UID as any, () => ({
     ctx.body = { data: updated, meta: {} };
   },
 
+  // Screenshot and recording are text columns of the row itself, so they go with it. Nothing else references it.
+  async delete(ctx) {
+    const documentId = documentIdParam(ctx);
+    const existing = await strapi.documents(OBSERVATION_UID as any).findOne({ documentId, fields: ['documentId'] });
+    if (!existing) throw new errors.NotFoundError('Observation not found.');
+    await strapi.documents(OBSERVATION_UID as any).delete({ documentId });
+    ctx.status = 204;
+  },
+
   async submit(ctx) {
     const source = ctx.state.observationSource;
     if (!source) throw new errors.UnauthorizedError('Invalid ingest key.');

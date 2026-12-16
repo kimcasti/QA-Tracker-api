@@ -3,6 +3,7 @@ import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -74,6 +75,11 @@ function normalizeDeliveryUnitData(payload: DeliveryUnitPayload) {
   }
 
   return data;
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildDeliveryUnitUpdateData(payload: DeliveryUnitPayload) {
+  return keepPresentKeys(normalizeDeliveryUnitData(payload), payload);
 }
 
 function normalizeManyRelation(rawValue: unknown) {
@@ -345,7 +351,7 @@ export default factories.createCoreController('api::delivery-unit.delivery-unit'
     const updated = await strapi.documents('api::delivery-unit.delivery-unit' as any).update({
       documentId,
       data: {
-        ...normalizeDeliveryUnitData(payload),
+        ...buildDeliveryUnitUpdateData(payload),
         organization: organizationDocumentId,
         project: projectDocumentId,
       } as any,

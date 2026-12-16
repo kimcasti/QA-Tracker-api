@@ -3,6 +3,7 @@ import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -48,6 +49,15 @@ function normalizeTemplateData(payload: TestCaseTemplatePayload) {
     automationReference: payload.automationReference?.trim() || null,
     automationOwner: payload.automationOwner?.trim() || null,
   };
+}
+
+// PUT: only the keys present in the payload are saved. isAutomated and automationStatus
+// are derived from each other, so either one in the payload refreshes both.
+export function buildTemplateUpdateData(payload: TestCaseTemplatePayload) {
+  const sources = ['automationStatus', 'isAutomated'];
+  return keepPresentKeys(normalizeTemplateData(payload), payload, {
+    aliases: { isAutomated: sources, automationStatus: sources },
+  });
 }
 
 function extractRelationDocumentId(rawValue: unknown): string | null {
@@ -188,7 +198,7 @@ export default factories.createCoreController('api::test-case-template.test-case
     const updated = await strapi.documents('api::test-case-template.test-case-template').update({
       documentId,
       data: {
-        ...normalizeTemplateData(payload),
+        ...buildTemplateUpdateData(payload),
         organization: organizationDocumentId,
         project: projectDocumentId,
         module: moduleDocumentId,

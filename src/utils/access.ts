@@ -51,6 +51,7 @@ export const EXPOSED_ACTIONS = [
   'api::observation.observation.find',
   'api::observation.observation.findOne',
   'api::observation.observation.update',
+  'api::observation.observation.delete',
   'api::observation.observation.getSource',
   'api::observation.observation.rotateSource',
   'api::observation.observation.updateSource',

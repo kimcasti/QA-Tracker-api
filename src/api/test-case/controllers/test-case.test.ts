@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { errors } from '@strapi/utils';
 import { createTestCaseController } from './test-case';
+import { fixture, context } from '../../../utils/tenant-test-fixture';
 
 function createCtx(data: Record<string, unknown>, userId = 8) {
   return {
@@ -361,5 +362,31 @@ test('test-case delete removes the document using documentId', async () => {
   assert.deepEqual(deletedInputs, [{ documentId: 'tc-9' }]);
   assert.deepEqual(ctx.body, {
     data: { documentId: 'tc-9' },
+  });
+});
+
+test('test-case PUT with a single field resolves the stored organization and saves only that field', async () => {
+  const f = fixture();
+  const stored: Record<string, any> = {
+    documentId: 'own', sortOrder: 3,
+    organization: { documentId: 'A' }, project: { documentId: 'pA', key: 'PA' }, functionality: { documentId: 'fn-1', code: 'F-1' },
+  };
+  const updates: Array<Record<string, any>> = [];
+  const base = f.strapi.documents;
+  f.strapi.documents = (uid: string) => uid === 'api::test-case.test-case'
+    ? {
+        // Like Strapi: a relation only comes back when the populate asks for it.
+        findOne: async ({ populate }: any) => Object.fromEntries(Object.entries(stored).filter(([key]) => !['organization', 'project', 'functionality'].includes(key) || populate?.[key])),
+        update: async (input: Record<string, any>) => { updates.push(input); return { documentId: 'own' }; },
+      }
+    : base(uid);
+  const controller = createTestCaseController({ strapi: f.strapi });
+  const ctx: any = { ...context('own', { title: 'Nuevo titulo' }), body: undefined };
+
+  await controller.update(ctx);
+
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0].data, {
+    title: 'Nuevo titulo', organization: 'A', project: 'pA', functionality: 'fn-1',
   });
 });

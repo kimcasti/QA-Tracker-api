@@ -3,6 +3,8 @@ import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { assertSprintUnused } from '../../../utils/sprint-delete-guard';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -27,6 +29,11 @@ function normalizeSprintData(payload: SprintPayload) {
     status: payload.status || 'planned',
     objective: payload.objective || '',
   };
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildSprintUpdateData(payload: SprintPayload) {
+  return keepPresentKeys(normalizeSprintData(payload), payload);
 }
 
 function extractRelationDocumentId(rawValue: unknown): string | null {
@@ -153,7 +160,7 @@ export default factories.createCoreController('api::sprint.sprint', () => ({
     const updated = await strapi.documents('api::sprint.sprint').update({
       documentId,
       data: {
-        ...normalizeSprintData(payload),
+        ...buildSprintUpdateData(payload),
         organization: organizationDocumentId,
         project: projectDocumentId,
       },
@@ -164,5 +171,17 @@ export default factories.createCoreController('api::sprint.sprint', () => ({
     });
 
     ctx.body = { data: updated };
+  },
+
+  async delete(ctx) {
+    const documentId = ctx.params.documentId || ctx.params.id;
+    if (!documentId) throw new errors.ValidationError('Sprint documentId is required.');
+    await tenantAccess({ ...ctx, params: { documentId }, request: { ...ctx.request, body: { data: {} } } },
+      { contentTypeUid: 'api::sprint.sprint', allowedRoles: MANAGE_ROLES }, { strapi });
+    await this.validateQuery(ctx);
+    const query = await this.sanitizeQuery(ctx);
+    await assertSprintUnused(strapi, documentId);
+    await strapi.service('api::sprint.sprint').delete(documentId, query);
+    ctx.status = 204;
   },
 }));

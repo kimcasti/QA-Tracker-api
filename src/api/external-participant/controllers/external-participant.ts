@@ -1,4 +1,5 @@
 import { factories } from '@strapi/strapi';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import { errors } from '@strapi/utils';
 import {
   extractConnectedDocumentId,
@@ -26,6 +27,11 @@ function normalizeParticipantData(payload: ExternalParticipantPayload) {
     role: String(payload.role || '').trim(),
     email: String(payload.email || '').trim() || null,
   };
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildParticipantUpdateData(payload: ExternalParticipantPayload) {
+  return keepPresentKeys(normalizeParticipantData(payload), payload);
 }
 
 async function resolveOrganizationDocumentId(userId: number, payload: ExternalParticipantPayload) {
@@ -209,7 +215,7 @@ export default factories.createCoreController(
 
       const existing = await ensureEntityAccess(userId, documentId);
       const payload = (ctx.request.body?.data || {}) as ExternalParticipantPayload;
-      const normalized = normalizeParticipantData(payload);
+      const normalized = buildParticipantUpdateData(payload);
       const organizationDocumentId = await resolveOrganizationDocumentId(userId, {
         ...(existing.organization?.documentId ? { organization: existing.organization.documentId } : {}),
         ...(existing.sourceProject?.documentId ? { sourceProject: existing.sourceProject.documentId } : {}),

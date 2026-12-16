@@ -120,7 +120,7 @@ test('sanitizeObservationContext limits keys, arrays and trail and rejects overs
   assert.deepEqual(proto.state, { a: 'b' });
 });
 
-test('update rule: resolved requires a conclusion and stamps resolvedAt/resolvedBy; other statuses clear them', () => {
+test('update rule: resolved requires a conclusion and stamps resolvedAt/resolvedBy; reopening keeps them', () => {
   const now = new Date('2026-05-01T10:00:00Z');
   assert.throws(() => buildObservationUpdate({ status: 'resolved' }, 7, now), /conclusion/);
   assert.throws(() => buildObservationUpdate({ status: 'resolved', conclusion: '   ' }, 7, now), /conclusion/);
@@ -129,9 +129,9 @@ test('update rule: resolved requires a conclusion and stamps resolvedAt/resolved
   assert.throws(() => buildObservationUpdate(null, 7, now), /required/);
   assert.deepEqual(buildObservationUpdate({ status: 'resolved', conclusion: '  Arreglado ', project: 'x', noteHtml: 'y' }, 7, now),
     { status: 'resolved', conclusion: 'Arreglado', resolvedAt: '2026-05-01T10:00:00.000Z', resolvedBy: 7 });
-  assert.deepEqual(buildObservationUpdate({ status: 'pending' }, 7, now), { status: 'pending', resolvedAt: null, resolvedBy: null });
+  assert.deepEqual(buildObservationUpdate({ status: 'pending' }, 7, now), { status: 'pending' });
   assert.deepEqual(buildObservationUpdate({ status: 'in_progress', conclusion: 'nota' }, 7, now),
-    { status: 'in_progress', conclusion: 'nota', resolvedAt: null, resolvedBy: null });
+    { status: 'in_progress', conclusion: 'nota' });
 });
 
 // Real container headers: EBML magic for webm, `....ftyp` for mp4.
@@ -200,5 +200,5 @@ test('list fields include hasRecording and never the recording itself', async ()
 
 test('the status update rule ignores recording fields', () => {
   const out: any = buildObservationUpdate({ status: 'pending', recording: webm, hasRecording: true, screenshot: 'x' }, 1);
-  assert.deepEqual(Object.keys(out).sort(), ['resolvedAt', 'resolvedBy', 'status']);
+  assert.deepEqual(Object.keys(out), ['status']);
 });

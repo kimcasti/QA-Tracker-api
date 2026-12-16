@@ -3,6 +3,7 @@ import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -69,6 +70,13 @@ function normalizeProposalData(payload: ProposalPayload) {
         : null,
     proposalOwner: String(payload.proposalOwner || '').trim() || null,
   };
+}
+
+// PUT: only the keys present in the payload are saved. isPrimary is decided separately by the
+// controller (there must be exactly one primary proposal per project).
+export function buildProposalUpdateData(payload: ProposalPayload) {
+  const { isPrimary, ...data } = normalizeProposalData(payload);
+  return keepPresentKeys(data, payload);
 }
 
 async function resolveOrganizationDocumentId(userId: number, payload: ProposalPayload) {
@@ -315,8 +323,11 @@ export default factories.createCoreController(
         organization: payload.organization ?? existing.organization?.documentId,
       });
       ensureOrganizationMatchesProject(organizationDocumentId, project);
-      const shouldBePrimary =
-        payload.isPrimary === false && existing.isPrimary === true
+      // Without isPrimary in the payload the flag (and the other proposals) are not touched.
+      const touchesPrimary = Object.prototype.hasOwnProperty.call(payload, 'isPrimary');
+      const shouldBePrimary = !touchesPrimary
+        ? existing.isPrimary === true
+        : payload.isPrimary === false && existing.isPrimary === true
           ? true
           : await shouldMarkAsPrimary(projectDocumentId, payload.isPrimary === true);
 
@@ -325,15 +336,15 @@ export default factories.createCoreController(
         .update({
           documentId,
           data: {
-            ...normalizeProposalData(payload),
-            isPrimary: shouldBePrimary,
+            ...buildProposalUpdateData(payload),
+            ...(touchesPrimary ? { isPrimary: shouldBePrimary } : {}),
             organization: organizationDocumentId,
             project: project.documentId,
           },
           populate: responsePopulate as any,
         });
 
-      if (shouldBePrimary) {
+      if (touchesPrimary && shouldBePrimary) {
         await ensureSinglePrimaryProposal(project.documentId, updated.documentId);
       }
 

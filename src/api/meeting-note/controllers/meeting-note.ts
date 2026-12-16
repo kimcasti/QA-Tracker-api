@@ -3,6 +3,7 @@ import tenantAccess from '../../../policies/tenant-access';
 import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   extractConnectedDocumentId as extractRelationDocumentId,
   getAllowedOrganizationDocumentIds,
@@ -37,6 +38,11 @@ function normalizeMeetingNoteData(payload: MeetingNotePayload) {
     aiActions: payload.aiActions || null,
     aiNextSteps: payload.aiNextSteps || null,
   };
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildMeetingNoteUpdateData(payload: MeetingNotePayload) {
+  return keepPresentKeys(normalizeMeetingNoteData(payload), payload);
 }
 
 async function resolveOrganizationDocumentId(userId: number, payload: MeetingNotePayload) {
@@ -143,7 +149,7 @@ export default factories.createCoreController('api::meeting-note.meeting-note', 
     const updated = await strapi.documents('api::meeting-note.meeting-note').update({
       documentId,
       data: {
-        ...normalizeMeetingNoteData(payload),
+        ...buildMeetingNoteUpdateData(payload),
         organization: organizationDocumentId,
         project: projectDocumentId,
       },

@@ -3,6 +3,7 @@ import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -42,6 +43,11 @@ function normalizeDeliveryActivityTemplateData(payload: DeliveryActivityTemplate
     category: payload.category || null,
     isActive: typeof payload.isActive === 'boolean' ? payload.isActive : true,
   };
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildDeliveryActivityTemplateUpdateData(payload: DeliveryActivityTemplatePayload) {
+  return keepPresentKeys(normalizeDeliveryActivityTemplateData(payload), payload);
 }
 
 async function resolveOrganizationDocumentId(
@@ -163,7 +169,7 @@ export default factories.createCoreController(
         .update({
           documentId,
           data: {
-            ...normalizeDeliveryActivityTemplateData(payload),
+            ...buildDeliveryActivityTemplateUpdateData(payload),
             organization: organizationDocumentId,
             project: projectDocumentId,
           } as any,

@@ -18,16 +18,17 @@ function coreRoutes() {
   } finally { (globalThis as any).strapi = old; }
 }
 
-test('core router exposes only find/findOne/update with the right policies and registered actions', () => {
+test('core router exposes only find/findOne/update/delete with the right policies and registered actions', () => {
   const routes = coreRoutes();
   assert.deepEqual(routes.map(route => route.handler).sort(),
-    ['api::observation.observation.find', 'api::observation.observation.findOne', 'api::observation.observation.update']);
+    ['api::observation.observation.delete', 'api::observation.observation.find', 'api::observation.observation.findOne', 'api::observation.observation.update']);
   for (const route of routes) {
     assert.equal(exposed(route.handler), true, route.handler);
     const [policy] = route.config.policies;
     assert.equal(route.config.policies.length, 1);
     const isUpdate = route.handler.endsWith('.update');
-    assert.deepEqual(policy.config, { contentTypeUid: 'api::observation.observation', allowedRoles: isUpdate ? MANAGE_ROLES : READ_ROLES });
+    const isDelete = route.handler.endsWith('.delete');
+    assert.deepEqual(policy.config, { contentTypeUid: 'api::observation.observation', allowedRoles: isDelete ? ADMIN_ROLES : isUpdate ? MANAGE_ROLES : READ_ROLES });
     assert.equal(policy.name, route.handler.endsWith('.find') ? 'api::observation.read-access' : 'global::tenant-access');
   }
 });

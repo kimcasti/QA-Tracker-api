@@ -1,5 +1,6 @@
 import tenantAccess from '../../../policies/tenant-access';
 import { ENGINEERING_ROLES } from '../../../utils/access';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { assertTestRunNotLockedByPublicUat, PUBLIC_UAT_SESSION_RESPONSE_FIELDS } from '../../../utils/public-uat-lock';
@@ -352,6 +353,22 @@ export function buildTestRunResultData(
   return data;
 }
 
+// PUT / batch update: only the keys present in the payload are saved (the project is always
+// resolved), so a partial update no longer resets `result` to not_executed or empties notes.
+export function buildTestRunResultUpdateData(
+  payload: TestRunResultPayload,
+  projectDocumentId: string,
+  functionalityDocumentId?: string | null,
+  testCaseDocumentId?: string | null,
+  bugDocumentId?: string | null,
+) {
+  return keepPresentKeys(
+    buildTestRunResultData(payload, projectDocumentId, functionalityDocumentId, testCaseDocumentId, bugDocumentId),
+    payload,
+    { always: ['project'] },
+  );
+}
+
 function buildResultIdentity(source: {
   functionalityDocumentId?: string | null;
   functionalityCode?: string | null;
@@ -524,7 +541,7 @@ export async function syncBatchTestRunResults(userId: number, payload: BatchTest
       const updated = await strapi.documents('api::test-run-result.test-run-result').update({
         documentId: existingResult.documentId,
         data: {
-          ...buildTestRunResultData(
+          ...buildTestRunResultUpdateData(
             resultPayload,
             projectDocumentId,
             functionalityDocumentId ?? existingResult.functionality?.documentId ?? null,

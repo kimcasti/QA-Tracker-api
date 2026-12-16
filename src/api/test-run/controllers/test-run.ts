@@ -6,6 +6,7 @@ import { buildTenantScopedQuery, findTenantScoped } from '../../../utils/tenant-
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { assertTestRunNotLockedByPublicUat } from '../../../utils/public-uat-lock';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
@@ -124,6 +125,11 @@ function buildTestRunData(payload: TestRunPayload, sprintDocumentId?: string | n
   }
 
   return data;
+}
+
+// PUT: only the keys present in the payload are saved.
+export function buildTestRunUpdateData(payload: TestRunPayload, sprintDocumentId?: string | null) {
+  return keepPresentKeys(buildTestRunData(payload, sprintDocumentId), payload);
 }
 
 const summaryFields = [
@@ -369,7 +375,7 @@ export default factories.createCoreController('api::test-run.test-run', () => ({
     const updated = await strapi.documents('api::test-run.test-run').update({
       documentId,
       data: {
-        ...buildTestRunData(payload, sprintDocumentId),
+        ...buildTestRunUpdateData(payload, sprintDocumentId),
         organization: organizationDocumentId,
         project: projectDocumentId,
       } as any,

@@ -242,5 +242,6 @@ export function buildObservationUpdate(input: unknown, userId: number | string, 
     if (!conclusion) throw invalid('A conclusion is required to resolve an observation.');
     return { status, conclusion, resolvedAt: now.toISOString(), resolvedBy: userId };
   }
-  return { status, ...(conclusion !== undefined ? { conclusion } : {}), resolvedAt: null, resolvedBy: null };
+  // Reopening keeps resolvedAt/resolvedBy: they record the last time it was attended.
+  return { status, ...(conclusion !== undefined ? { conclusion } : {}) };
 }

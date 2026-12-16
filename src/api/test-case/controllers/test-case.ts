@@ -3,6 +3,7 @@ import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { buildTenantScopedQuery } from '../../../utils/tenant-scoped-find';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
 import {
   getAllowedOrganizationDocumentIds,
@@ -126,6 +127,15 @@ function buildTestCaseData(
         ? payload.sortOrder
         : fallbackSortOrder,
   };
+}
+
+// PUT: only the keys present in the payload are saved. isAutomated and automationStatus are
+// derived from each other, so either one in the payload refreshes both.
+export function buildTestCaseUpdateData(payload: TestCasePayload, fallback?: { sortOrder?: number | null }) {
+  const sources = ['automationStatus', 'isAutomated'];
+  return keepPresentKeys(buildTestCaseData(payload, fallback), payload, {
+    aliases: { isAutomated: sources, automationStatus: sources },
+  });
 }
 
 const responsePopulate = {
@@ -417,6 +427,9 @@ export function createTestCaseController(input: CreateTestCaseControllerInput) {
     const existing = (await input.strapi.documents('api::test-case.test-case').findOne({
       documentId,
       populate: {
+        organization: {
+          fields: ['documentId'],
+        },
         project: {
           fields: ['key'],
         },
@@ -458,7 +471,7 @@ export function createTestCaseController(input: CreateTestCaseControllerInput) {
     const updated = await input.strapi.documents('api::test-case.test-case').update({
       documentId,
       data: {
-        ...buildTestCaseData(payload, {
+        ...buildTestCaseUpdateData(payload, {
           sortOrder: existing.sortOrder,
         }),
         organization: organizationDocumentId,

@@ -1,6 +1,7 @@
 import { factories } from '@strapi/strapi';
 import tenantAccess from '../../../policies/tenant-access';
 import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { keepPresentKeys } from '../../../utils/partial-update';
 import { errors } from '@strapi/utils';
 import {
   extractConnectedDocumentId as extractRelationDocumentId,
@@ -188,6 +189,31 @@ function buildBugData(
   }
 
   return data;
+}
+
+// PUT: only the keys present in the payload are saved (the project is always resolved).
+export function buildBugUpdateData(
+  payload: BugPayload,
+  projectDocumentId: string,
+  functionalityDocumentId?: string | null,
+  sprintDocumentId?: string | null,
+  testCaseDocumentId?: string | null,
+  testRunDocumentId?: string | null,
+  testCycleDocumentId?: string | null,
+) {
+  return keepPresentKeys(
+    buildBugData(
+      payload,
+      projectDocumentId,
+      functionalityDocumentId,
+      sprintDocumentId,
+      testCaseDocumentId,
+      testRunDocumentId,
+      testCycleDocumentId,
+    ),
+    payload,
+    { always: ['project'] },
+  );
 }
 
 const summaryFields = [
@@ -399,7 +425,7 @@ export default factories.createCoreController('api::bug.bug', () => ({
     const updated = await strapi.documents('api::bug.bug').update({
       documentId,
       data: {
-        ...buildBugData(
+        ...buildBugUpdateData(
           payload,
           projectDocumentId,
           functionalityDocumentId,
