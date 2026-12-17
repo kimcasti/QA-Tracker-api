@@ -332,6 +332,7 @@ test('registration rejects a second live process and results are bound to the ru
 test('inspection lists project connections without runners and keeps independent live runners selectable', async () => {
   const f = fixture();
   f.state().connections[0].userId = 2;
+  f.state().connections[0].label = 'PC-ANA / app';
   f.state().connections.push(
     { id: 2, userId: 1, projectId: 'project', label: 'Mi equipo', state: 'active', expiresAt: '2099-01-01' },
     { id: 3, userId: 1, projectId: 'other', label: 'Otro proyecto', state: 'active', expiresAt: '2099-01-01' },
@@ -341,9 +342,10 @@ test('inspection lists project connections without runners and keeps independent
   await f.register();
   const first = await service.inspect(f.ctx());
   assert.deepEqual(first.connections, [
-    { id: 1, label: 'Equipo', isOwnConnection: false, runnerId: 1, online: true, busy: false },
+    { id: 1, label: 'app', isOwnConnection: false, runnerId: 1, online: true, busy: false },
     { id: 2, label: 'Mi equipo', isOwnConnection: true, runnerId: null, online: false, busy: false },
   ]);
+  assert.equal(first.runners[0].label, 'app');
   const context = f.ctx({ session: 'my-session', catalog: refs });
   context.state.automationConnection = f.state().connections[1];
   await service.register(context);

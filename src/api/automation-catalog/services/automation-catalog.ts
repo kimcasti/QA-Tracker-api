@@ -1,6 +1,7 @@
 import { errors } from '@strapi/utils';
 import { findAccessibleProject } from '../../automation-ingestion/controllers/automation-ingestion';
 import { assertProjectLoadedWritable } from '../../../utils/project-archive';
+import { connectionLabelFor } from '../../../utils/automation-connection-label';
 import { catalogInput, digest, fail, LEASE_MS, positiveId, requiredString } from '../../automation-runner/services/protocol';
 
 export const CATALOG = 'api::automation-catalog.automation-catalog' as any;
@@ -89,7 +90,7 @@ export default {
       const runner = await db(RUNNER).findOne({ where: { connectionId: connection.id, projectId: project.documentId } });
       const job = runner && await db(JOB).findOne({ where: { activeRunner: runner.id } });
       const refresh = runner && await db(CATALOG).findOne({ where: { activeRunner: runner.id } });
-      return { id: connection.id, runnerId: runner?.id || null, label: connection.label,
+      return { id: connection.id, runnerId: runner?.id || null, label: connectionLabelFor(connection.label, connection.userId, ctx.state.user.id),
         online: Boolean(online(runner)), busy: Boolean(job || refresh), compatible: runner?.catalogRefreshVersion === 1,
         environments: runner?.environments || ['local'] };
     }));
