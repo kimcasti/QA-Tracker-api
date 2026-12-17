@@ -60,3 +60,17 @@ test('Jira routes validate user sessions and project roles independently of the 
     global.fetch = originalFetch;
   }
 });
+
+test('exploration-to-ticket routes exist with the same auth and policies', () => {
+  const find = (method: string, path: string) => routes.routes.find(r => r.method === method && r.path === path);
+  const get = find('GET', '/jira-integration/:projectKey/issues/:issueKey');
+  const post = find('POST', '/jira-integration/:projectKey/issues/:issueKey/comments');
+  assert.equal(get?.handler, 'jira-integration.getIssue');
+  assert.equal(post?.handler, 'jira-integration.commentIssue');
+  for (const route of [get, post]) {
+    assert.equal(route?.config.auth, false);
+    assert.deepEqual(route?.config.policies, ['global::user-session', 'global::has-active-membership']);
+  }
+  assert.equal(typeof (controller as any).getIssue, 'function');
+  assert.equal(typeof (controller as any).commentIssue, 'function');
+});
