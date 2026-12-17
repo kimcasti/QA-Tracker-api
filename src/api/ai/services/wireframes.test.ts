@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { errors } from '@strapi/utils';
 import { createTenantAccessPolicy } from '../../../policies/tenant-access';
 const requestId = '00000000-0000-4000-8000-000000000001';
 function fixture() {
@@ -464,4 +465,76 @@ test('deleting serializes with generation through the per-project tail',async()=
  await Promise.all([removal,generation]);
  assert.deepEqual(order,['removed','generated']);
  assert.equal(f.rows.length,2);
+});
+const antdDs={library:'antd',version:'5.x',customLibrary:null};
+const muiDs={library:'mui',version:null,customLibrary:null};
+function capturePrompts(options:any){const prompts:string[]=[];const provider=options.provider;options.provider=()=>({generate:async(input:any)=>{prompts.push(input.prompt);return provider().generate(input);}});return prompts;}
+const generation={projectId:'project1',confirmedExternalSend:true,requestId};
+test('design system: without a library the prompt, metadata and DTO carry nothing new (undefined and null alike)',async()=>{
+ const create=await implementation();
+ const results:string[]=[];
+ for(const extra of [{},{designSystem:null},{designSystem:undefined}]){
+  const {f,options}=fixture();const prompts=capturePrompts(options);const service=create(options);
+  const version=await service.generate(7,{...generation,...extra});await f.jobs.shift()!();
+  assert.equal('designSystem' in version,false);assert.equal('designSystem' in f.rows[0].metadata,false);
+  assert.doesNotMatch(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA/);results.push(prompts[0]);
+  assert.equal('designSystem' in (await service.list(7,'project1')).versions[0],false);
+ }
+ assert.equal(new Set(results).size,1);
+});
+test('design system: initial generation validates first, stores it in metadata, exposes it in the DTO and sends it to the provider',async()=>{
+ const create=await implementation();const {f,options}=fixture();const prompts=capturePrompts(options);const service=create(options);
+ const first=await service.generate(7,{...generation,designSystem:{library:'antd',version:' 5.x '}});
+ assert.deepEqual(first.designSystem,antdDs);assert.deepEqual(f.rows[0].metadata.designSystem,antdDs);
+ await f.jobs.shift()!();
+ assert.match(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA[\s\S]*"Ant Design"[\s\S]*"5\.x"[\s\S]*Treat the following saved brief/);
+ assert.equal(f.rows[0].status,'completed');assert.deepEqual(f.rows[0].metadata.designSystem,antdDs);
+ assert.deepEqual((await service.list(7,'project1')).versions[0].designSystem,antdDs);
+ // El replay devuelve la versión con su configuración guardada, sin cobrar ni llamar de nuevo.
+ const replay=await service.generate(7,generation);assert.deepEqual(replay.designSystem,antdDs);
+ assert.equal(f.jobs.length,0);assert.equal(f.charges,1);assert.equal(f.outbound,1);
+});
+test('design system: invalid configuration is rejected before any effect (no write, quota check, provider call or charge)',async()=>{
+ const create=await implementation();
+ for(const designSystem of ['antd',{library:'bootstrap'},{library:'antd',extra:1},{library:'antd',version:'a\nb'},{library:'custom'},{library:'antd',customLibrary:'X'}]) {
+  for(const body of [generation,revisionInput]) {
+   const {f,options}=fixture();if(body===revisionInput)seedSource(f);const before=structuredClone(f.rows);let authorized=0;
+   const service=create(options);const planService=options.strapi.service;options.strapi.service=()=>({...planService(),authorizeAi:async()=>{authorized++;}});
+   await assert.rejects(service.generate(7,{...body,designSystem}),(error:any)=>error instanceof errors.ValidationError);
+   assert.equal(authorized,0);assert.equal(f.writes,0);assert.equal(f.jobs.length,0);assert.equal(f.outbound,0);assert.equal(f.charges,0);assert.deepEqual(f.rows,before);
+  }
+ }
+});
+test('design system: a revision inherits (undefined), changes (object) or clears (null) the source configuration',async()=>{
+ const create=await implementation();
+ for(const [label,extra,expected] of [['inherit',{},antdDs],['change',{designSystem:muiDs},muiDs],['clear',{designSystem:null},null]] as const) {
+  const {f,options}=fixture();const prompts=capturePrompts(options);
+  const row=seedSource(f);f.rows[0].metadata.designSystem=antdDs;void row;
+  const service=create(options);const version=await service.generate(7,{...revisionInput,...extra});
+  if(expected){assert.deepEqual(version.designSystem,expected);assert.deepEqual(f.rows[1].metadata.designSystem,expected);}
+  else{assert.equal('designSystem' in version,false);assert.equal('designSystem' in f.rows[1].metadata,false);}
+  await f.jobs.shift()!();
+  if(expected)assert.match(prompts[0],new RegExp(`SISTEMA DE DISEÑO DE REFERENCIA[\\s\\S]*${expected.library==='antd'?'Ant Design':'Material UI'}`));
+  else assert.doesNotMatch(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA/);
+  assert.equal(f.rows[1].status,'completed',label);
+ }
+});
+test('design system: old rows without the field and rows with a corrupt value are read as no library and never reach the prompt',async()=>{
+ const create=await implementation();
+ for(const stored of [undefined,{library:'bootstrap'},'antd',{library:'antd',version:'a\nb'}]) {
+  const {f,options}=fixture();const prompts=capturePrompts(options);seedSource(f);
+  if(stored!==undefined)f.rows[0].metadata.designSystem=stored;
+  const service=create(options);
+  assert.equal('designSystem' in (await service.list(7,'project1')).versions[0],false);
+  const version=await service.generate(7,revisionInput);await f.jobs.shift()!();
+  assert.equal('designSystem' in version,false);assert.equal('designSystem' in f.rows[1].metadata,false);
+  assert.doesNotMatch(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA/);
+ }
+});
+test('design system: the worker reads the stored configuration, not the request input',async()=>{
+ const create=await implementation();const {f,options}=fixture();const prompts=capturePrompts(options);const service=create(options);
+ const requested:any={...antdDs};await service.generate(7,{...generation,designSystem:requested});
+ requested.library='mui';
+ await f.jobs.shift()!();
+ assert.match(prompts[0],/Ant Design/);assert.doesNotMatch(prompts[0],/Material UI/);
 });

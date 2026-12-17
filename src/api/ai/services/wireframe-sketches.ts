@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import { authorizeWireframeProject } from './wireframe-scope';
 import { buildSketchSpecPrompt, normalizeSketchSpec, type SketchSpec } from './wireframe-sketch-spec';
+import { normalizeDesignSystem, readStoredDesignSystem, type DesignSystem } from './wireframe-design-system';
 import { requestAiJson } from './ai';
 import tenantAccess from '../../../policies/tenant-access';
 
 // El JSON de bocetos es grande: una generación real tardó ~50 s, así que se amplía el límite por proveedor.
 export const SKETCH_AI_TIMEOUT_MS = 120_000;
 export const WIREFRAME_SKETCH_UID = 'api::wireframe-sketch.wireframe-sketch';
-export type SketchVersion = { id: string; createdAt: string; spec: SketchSpec };
+export type SketchVersion = { id: string; createdAt: string; spec: SketchSpec; designSystem?: DesignSystem };
 type Options = {
   strapi: any;
   authorize?: typeof tenantAccess;
@@ -29,7 +30,8 @@ function toVersion(row: any): SketchVersion | null {
   if (!createdAt || typeof row?.requestKey !== 'string') return null;
   try {
     // Nunca se expone contenido guardado sin volver a validarlo.
-    return { id: row.requestKey, createdAt, spec: normalizeSketchSpec(row.spec) };
+    const designSystem = readStoredDesignSystem(row.spec?.designSystem);
+    return { id: row.requestKey, createdAt, spec: normalizeSketchSpec(row.spec), ...(designSystem ? { designSystem } : {}) };
   } catch {
     return null;
   }
@@ -64,12 +66,13 @@ export function createWireframeSketchesService(options: Options) {
     async generate(userId: number, input: any): Promise<SketchVersion> {
       if (
         !input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some(key => !['projectId', 'requestId'].includes(key)) ||
+        Object.keys(input).some(key => !['projectId', 'requestId', 'designSystem'].includes(key)) ||
         typeof input.requestId !== 'string' || !UUID.test(input.requestId)
       ) {
         throw new errors.ValidationError('Solicitud de boceto no válida.');
       }
       const requestId: string = input.requestId;
+      const designSystem = normalizeDesignSystem(input.designSystem) ?? null;
       const project = await authorizeWireframeProject(strapi, userId, input.projectId, true, authorize);
       const tailKey = `${project.organization.documentId}:${project.documentId}`;
       const previous = tails.get(tailKey) || Promise.resolve();
@@ -91,7 +94,7 @@ export function createWireframeSketchesService(options: Options) {
         }
         const planAccess = strapi.service('api::plan-access.plan-access');
         await planAccess.authorizeAi(userId, project.documentId);
-        const raw = await requestJson(buildSketchSpecPrompt({ name: project.name, brief, applicationType: project.applicationType ?? undefined }));
+        const raw = await requestJson(buildSketchSpecPrompt({ name: project.name, brief, applicationType: project.applicationType ?? undefined, designSystem }));
         let spec: SketchSpec;
         try {
           spec = normalizeSketchSpec(raw);
@@ -102,7 +105,7 @@ export function createWireframeSketchesService(options: Options) {
         let saved: any;
         try {
           saved = await repository().create({
-            data: { documentId: randomUUID().replace(/-/g, ''), ...scope(project), requestKey: requestId, generatedAt, spec },
+            data: { documentId: randomUUID().replace(/-/g, ''), ...scope(project), requestKey: requestId, generatedAt, spec: designSystem ? { ...spec, designSystem } : spec },
           });
         } catch (error) {
           // Carrera entre instancias: si otra ya guardó esta solicitud, se devuelve sin cobrar.
@@ -112,7 +115,7 @@ export function createWireframeSketchesService(options: Options) {
           throw error;
         }
         await planAccess.consumeAiUsage(userId, project.documentId, 1);
-        return { id: requestId, createdAt: toIso(saved?.generatedAt) ?? generatedAt, spec };
+        return { id: requestId, createdAt: toIso(saved?.generatedAt) ?? generatedAt, spec, ...(designSystem ? { designSystem } : {}) };
       } finally {
         release();
         if (tails.get(tailKey) === next) tails.delete(tailKey);

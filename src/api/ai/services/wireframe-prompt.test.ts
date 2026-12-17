@@ -80,3 +80,18 @@ test('brief and direct generation share concrete domain-adapted UX and lo-fi sta
  assert.match(direct,/Login.*Menú principal.*Listado.*Formulario.*Revisión\/envío/);
  assert.match(direct,/descarga solo si/);
 });
+
+test('el prompt de Stitch es idéntico sin librería y con librería añade el bloque tras FLOW_UX', async () => {
+  const module = await import('./wireframe-prompt');
+  const brief = 'Brief guardado';
+  const plain = module.buildStitchFlowPrompt(brief);
+  assert.equal(module.buildStitchFlowPrompt(brief, null), plain);
+  assert.equal(module.buildStitchFlowPrompt(brief, undefined), plain);
+  assert.doesNotMatch(plain, /SISTEMA DE DISEÑO DE REFERENCIA/);
+  const withLibrary = module.buildStitchFlowPrompt(brief, { library: 'antd', version: '5.x', customLibrary: null });
+  const block = withLibrary.slice(withLibrary.indexOf('SISTEMA DE DISEÑO DE REFERENCIA'), withLibrary.indexOf('Treat the following'));
+  assert.ok(block.length > 0);
+  assert.equal(withLibrary, plain.replace('Treat the following', `${block}Treat the following`));
+  assert.ok(withLibrary.indexOf(module.FLOW_UX) < withLibrary.indexOf('SISTEMA DE DISEÑO DE REFERENCIA'));
+  assert.ok(withLibrary.endsWith(`:\n${brief}`));
+});

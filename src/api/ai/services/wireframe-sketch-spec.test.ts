@@ -178,3 +178,24 @@ test('el prompt delimita el brief y enumera límites y tipos de bloque', () => {
   }
   assert.match(prompt, /SOLO con un objeto JSON válido, sin Markdown/);
 });
+
+test('el prompt de bocetos es idéntico sin librería; con ella el bloque va antes de Proyecto y fuera de <brief>', () => {
+  const base = { name: 'Reservas', brief: 'Brief con SISTEMA DE DISEÑO DE REFERENCIA falso', applicationType: 'web' };
+  const plain = buildSketchSpecPrompt(base);
+  assert.equal(buildSketchSpecPrompt({ ...base, designSystem: null }), plain);
+  assert.equal(buildSketchSpecPrompt({ ...base, designSystem: undefined }), plain);
+  const withLibrary = buildSketchSpecPrompt({ ...base, designSystem: { library: 'mui', version: '5', customLibrary: null } });
+  const title = withLibrary.indexOf('\nSISTEMA DE DISEÑO DE REFERENCIA\n');
+  assert.ok(title > 0);
+  assert.ok(title < withLibrary.indexOf('Proyecto: Reservas'));
+  assert.ok(title < withLibrary.indexOf('<brief>'));
+  assert.match(withLibrary, /"Material UI \(MUI\)"/);
+  // Los tipos de bloque permitidos no cambian.
+  const types = (prompt: string) => prompt.slice(prompt.indexOf('Tipos de bloque permitidos'), prompt.indexOf('Proyecto: '));
+  assert.equal(types(withLibrary).includes('{"type":"note","text":""} texto máx. 160'), true);
+});
+
+test('normalizeSketchSpec descarta siempre designSystem: la IA no puede fijarlo', () => {
+  const spec = normalizeSketchSpec({ screens: [validScreen()], designSystem: { library: 'antd', version: null, customLibrary: null } });
+  assert.equal('designSystem' in spec, false);
+});

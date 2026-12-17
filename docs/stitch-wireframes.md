@@ -44,6 +44,25 @@ Se admiten fuentes terminales `completed`, `partial`, `uncertain` (también `err
 
 Los registros e imágenes son privados y se proyectan en DTOs autorizados. No existe CRUD público del tipo interno. Las pantallas nuevas se almacenan en el JSON privado existente `metadata.screens` (identificador, título e imagen PNG base64 validada), sin nueva migración de esquema. Se conservan la lectura de `metadata.screenName`/`title` y `imageDataUrl` de las versiones históricas de una pantalla. `flowSummary` es un párrafo propuesto en español de máximo 400 caracteres, sin diagrama ni campos de dominio inventados, tanto al generar como al revisar. No requiere otra llamada IA. Los resúmenes históricos con diagramas o demasiado largos se compactan solo al proyectar el DTO, sin modificar almacenamiento ni pantallas. La secuencia nueva es el orden fijo de las cinco llamadas, no conexiones verificadas ni transiciones automáticas; la galería es estática, no un prototipo navegable. Cada pantalla se proyecta con una allowlist, sin HTML ni metadatos privados; no se depende de cookies del navegador para verla. El enlace a Stitch sí requiere acceso a ese proyecto en la cuenta del proveedor.
 
+## Sistema de diseño de referencia
+
+Configuración opcional, común a Stitch (`POST /ai/project/wireframes`) y a los bocetos (`POST /ai/project/wireframe-sketches`):
+
+```ts
+type DesignSystem = {
+  library: 'antd' | 'mui' | 'chakra' | 'custom';
+  version: string | null;
+  customLibrary: string | null; // solo con library 'custom'
+};
+```
+
+- La petición acepta `designSystem?: DesignSystem | null`. Se valida en `wireframe-design-system.ts` antes de cualquier efecto (cuota, proveedor, escritura); una configuración no válida responde 400 sin cobrar.
+- Se añade al prompt un bloque «SISTEMA DE DISEÑO DE REFERENCIA» con equivalencias de componentes. Sigue siendo baja fidelidad en escala de grises y las reglas del prompt prevalecen. Sin librería el prompt queda idéntico al anterior.
+- Revisiones de Stitch: `undefined` hereda la configuración de la versión fuente (la última); `null` la quita; un objeto la sustituye. La herencia se resuelve dentro de la transacción.
+- Dónde se guarda, sin columnas nuevas: `metadata.designSystem` en Stitch y `spec.designSystem` en bocetos, solo si hay librería. Lo guardado se relee con validación y un valor corrupto equivale a «sin librería». La respuesta de la IA nunca puede fijarlo.
+- Cada versión (POST y GET) devuelve `designSystem` en el primer nivel solo si tiene librería; si no, la clave se omite. El replay por `requestId` devuelve la configuración guardada.
+- Orden de despliegue: la API debe desplegarse antes que el cliente, porque una API anterior rechazaría la clave `designSystem` en la petición.
+
 ## Errores y consumo
 
 Doble clic usa una sola solicitud. Si la respuesta se pierde, no se repite automáticamente la generación. Los intentos parciales/inciertos conservan su claim y su historial; solo una revisión nueva, deliberada y confirmada puede superseder una fuente terminal elegible conforme al protocolo anterior. Recargar galería solo consulta el estado guardado. **Actualizar diseño** no es una recarga ni un reintento: solicita otra versión y otro posible consumo.

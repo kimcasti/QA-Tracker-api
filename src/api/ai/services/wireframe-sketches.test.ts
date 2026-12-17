@@ -319,3 +319,69 @@ test('el controlador responde 204 y la ruta DELETE está declarada con la polít
     (globalThis as any).strapi = previous;
   }
 });
+
+const antd = { library: 'antd', version: '5.x', customLibrary: null };
+
+test('sin librería: spec guardado sin clave nueva y versión sin designSystem (POST y GET)', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  const created = await service.generate(7, input());
+  assert.equal('designSystem' in created, false);
+  assert.equal('designSystem' in f.rows[0].spec, false);
+  const listed = (await service.list(7, 'project1')).versions[0];
+  assert.deepEqual(listed, created);
+  const withNull = fixture();
+  await createWireframeSketchesService(withNull.options).generate(7, { ...input(), designSystem: null });
+  assert.equal('designSystem' in withNull.f.rows[0].spec, false);
+  assert.equal(withNull.f.prompts[0], f.prompts[0]);
+});
+
+test('con librería: llega al prompt, se guarda en spec y se expone en primer nivel con la misma forma en POST y GET', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  const created = await service.generate(7, { ...input(), designSystem: { library: 'antd', version: ' 5.x ' } });
+  assert.match(f.prompts[0], /SISTEMA DE DISEÑO DE REFERENCIA[\s\S]*"Ant Design"[\s\S]*"5\.x"[\s\S]*Proyecto: Reservas/);
+  assert.ok(f.prompts[0].indexOf('SISTEMA DE DISEÑO DE REFERENCIA') < f.prompts[0].indexOf('<brief>'));
+  assert.deepEqual(f.rows[0].spec.designSystem, antd);
+  assert.deepEqual(created.designSystem, antd);
+  assert.equal('designSystem' in created.spec, false);
+  const listed = (await service.list(7, 'project1')).versions[0];
+  assert.deepEqual(listed, created);
+  // El replay devuelve la versión guardada con su configuración y no cobra otra vez.
+  const replay = await service.generate(7, input());
+  assert.deepEqual(replay, created);
+  assert.equal(f.aiCalls, 1);
+  assert.equal(f.charges, 1);
+});
+
+test('la IA no puede inyectar designSystem en el spec; filas antiguas o corruptas se leen sin librería', async () => {
+  const { f, options } = fixture();
+  f.raw = { ...goodRaw(), designSystem: { library: 'mui', version: null, customLibrary: null } };
+  const service = createWireframeSketchesService(options);
+  const created = await service.generate(7, input());
+  assert.equal('designSystem' in created, false);
+  assert.equal('designSystem' in f.rows[0].spec, false);
+  const old = { ...f.rows[0], id: 9, requestKey: '00000000-0000-4000-8000-000000000009', spec: { ...f.rows[0].spec, designSystem: { library: 'bootstrap' } } };
+  f.rows.push(old);
+  const listed = (await service.list(7, 'project1')).versions;
+  assert.equal(listed.length, 2);
+  assert.ok(listed.every(version => !('designSystem' in version) && !('designSystem' in version.spec)));
+});
+
+test('configuración inválida: no consulta plan, no llama a la IA, no guarda ni cobra', async () => {
+  for (const designSystem of ['antd', { library: 'bootstrap' }, { library: 'antd', extra: 1 }, { library: 'antd', version: 'a\nb' }, { library: 'custom' }, { library: 'antd', customLibrary: 'X' }]) {
+    const { f, options } = fixture();
+    await assert.rejects(createWireframeSketchesService(options).generate(7, { ...input(), designSystem }), (error: any) => error instanceof errors.ValidationError);
+    assert.deepEqual(f.events, []);
+    assert.equal(f.aiCalls, 0);
+    assert.equal(f.charges, 0);
+    assert.equal(f.rows.length, 0);
+  }
+});
+
+test('librería personalizada llega al prompt con su nombre', async () => {
+  const { f, options } = fixture();
+  const created = await createWireframeSketchesService(options).generate(7, { ...input(), designSystem: { library: 'custom', customLibrary: 'Sistema Interno' } });
+  assert.deepEqual(created.designSystem, { library: 'custom', version: null, customLibrary: 'Sistema Interno' });
+  assert.match(f.prompts[0], /"Sistema Interno"/);
+});
