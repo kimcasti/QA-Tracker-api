@@ -1,5 +1,4 @@
-export const GROWTH_PLAN_PRICE_MONTHLY_USD = 5;
-export const PRO_PLAN_PRICE_MONTHLY_USD = GROWTH_PLAN_PRICE_MONTHLY_USD;
+export const GROWTH_PLAN_PRICE_MONTHLY_COP = 24900;
 
 export type OrganizationPlan = 'starter' | 'growth' | 'enterprise';
 export type OrganizationPlanStatus = 'active' | 'past_due' | 'canceled';

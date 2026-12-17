@@ -54,7 +54,8 @@ type BatchTestRunResultSyncPayload = {
   removeMissingResults?: boolean | null;
   items?: BatchTestRunResultSyncItem[] | null;
 };
-import { buildTestRunResultUpdateData, syncBatchTestRunResults } from '../services/test-run-result';
+import { buildTestRunResultUpdateData, resolveActorName, syncBatchTestRunResults } from '../services/test-run-result';
+import { buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
 
 const testRunResultPopulate = {
   organization: true,
@@ -454,6 +455,11 @@ export default factories.createCoreController('api::test-run-result.test-run-res
           testCaseDocumentId,
           bugDocumentId,
         ),
+        ...buildResultExecutionStamp({
+          nextResult: payload.result,
+          isCreate: true,
+          actorName: await resolveActorName(userId),
+        }),
         organization: organizationDocumentId,
         testRun: testRunDocumentId,
       } as any,
@@ -539,6 +545,12 @@ export default factories.createCoreController('api::test-run-result.test-run-res
           testCaseDocumentId,
           bugDocumentId,
         ),
+        ...buildResultExecutionStamp({
+          nextResult: payload.result,
+          currentResult: existing.result,
+          isCreate: false,
+          actorName: await resolveActorName(userId),
+        }),
         organization: organizationDocumentId,
         testRun: testRunDocumentId,
       } as any,

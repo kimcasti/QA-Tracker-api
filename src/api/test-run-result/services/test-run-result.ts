@@ -1,6 +1,7 @@
 import tenantAccess from '../../../policies/tenant-access';
 import { ENGINEERING_ROLES } from '../../../utils/access';
 import { keepPresentKeys } from '../../../utils/partial-update';
+import { buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { assertTestRunNotLockedByPublicUat, PUBLIC_UAT_SESSION_RESPONSE_FIELDS } from '../../../utils/public-uat-lock';
@@ -312,6 +313,16 @@ export async function resolveBugDocumentId(
   return fallbackDocumentId ?? null;
 }
 
+// Display name saved with each executed result: the username, never the email.
+export async function resolveActorName(userId: number | string | null | undefined): Promise<string | null> {
+  if (!userId) return null;
+  const user = (await strapi.db
+    .query('plugin::users-permissions.user')
+    .findOne({ where: { id: userId }, select: ['username'] })) as { username?: string | null } | null;
+  const name = String(user?.username || '').trim();
+  return name || null;
+}
+
 export function buildTestRunResultData(
   payload: TestRunResultPayload,
   projectDocumentId: string,
@@ -427,7 +438,11 @@ async function getProjectBugCatalog(projectDocumentId: string) {
   })) as BugCatalogRecord[];
 }
 
-export async function syncBatchTestRunResults(userId: number, payload: BatchTestRunResultSyncPayload) {
+export async function syncBatchTestRunResults(
+  userId: number,
+  payload: BatchTestRunResultSyncPayload,
+  options: { actorName?: string | null } = {},
+) {
   const testRunDocumentId = extractRelationDocumentId(payload.testRun);
   const requestedOrganizationDocumentId = extractRelationDocumentId(payload.organization);
   const shouldRemoveMissingResults = payload.removeMissingResults !== false;
@@ -488,6 +503,7 @@ export async function syncBatchTestRunResults(userId: number, payload: BatchTest
     record => record.externalBugId,
   ]);
 
+  const actorName = options.actorName ?? (await resolveActorName(userId));
   const existingResultsByDocumentId = new Map(existingResults.map(item => [item.documentId, item]));
   const existingResultsByIdentity = new Map(
     existingResults.map(item => [
@@ -548,6 +564,12 @@ export async function syncBatchTestRunResults(userId: number, payload: BatchTest
             testCaseDocumentId ?? existingResult.testCase?.documentId ?? null,
             bugDocumentId ?? existingResult.bug?.documentId ?? null,
           ),
+          ...buildResultExecutionStamp({
+            nextResult: resultPayload.result,
+            currentResult: existingResult.result,
+            isCreate: false,
+            actorName,
+          }),
           organization: organizationDocumentId,
           testRun: testRunDocumentId,
         } as any,
@@ -569,6 +591,7 @@ export async function syncBatchTestRunResults(userId: number, payload: BatchTest
           testCaseDocumentId,
           bugDocumentId,
         ),
+        ...buildResultExecutionStamp({ nextResult: resultPayload.result, isCreate: true, actorName }),
         organization: organizationDocumentId,
         testRun: testRunDocumentId,
       } as any,

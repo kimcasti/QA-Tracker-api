@@ -740,6 +740,7 @@ export interface ApiBillingRequestBillingRequest
     paymentMethod: Schema.Attribute.Enumeration<
       ['manual_transfer', 'nequi', 'whatsapp', 'wompi', 'mercadopago', 'other']
     >;
+    priceMonthlyCop: Schema.Attribute.Integer;
     priceMonthlyUsd: Schema.Attribute.Decimal;
     publishedAt: Schema.Attribute.DateTime;
     requestedAt: Schema.Attribute.DateTime;
@@ -2822,6 +2823,8 @@ export interface ApiTestRunResultTestRunResult
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     evidenceImage: Schema.Attribute.Text;
+    executedAt: Schema.Attribute.DateTime;
+    executedByName: Schema.Attribute.String;
     functionality: Schema.Attribute.Relation<
       'manyToOne',
       'api::functionality.functionality'

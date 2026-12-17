@@ -1,5 +1,6 @@
 import { errors } from '@strapi/utils';
 import { createSubscriptionEvent } from '../../../utils/subscription-events';
+import { getExchangeRate, getGrowthPricing } from '../../../utils/exchange-rate';
 import { getUserMemberships } from '../../../utils/tenant';
 
 function normalizeText(value: unknown) {
@@ -15,19 +16,6 @@ function normalizeOptionalInteger(value: unknown) {
   const normalized = Number(value);
   if (!Number.isInteger(normalized) || normalized < 0) {
     throw new errors.ValidationError('Numeric upgrade context is not valid.');
-  }
-
-  return normalized;
-}
-
-function normalizeOptionalPrice(value: unknown) {
-  if (value === null || value === '' || typeof value === 'undefined') {
-    return null;
-  }
-
-  const normalized = Number(value);
-  if (!Number.isFinite(normalized) || normalized < 0) {
-    throw new errors.ValidationError('Price is not valid.');
   }
 
   return normalized;
@@ -54,11 +42,15 @@ export default {
     const notes = normalizeText(ctx.request.body?.data?.notes);
     const currentCount = normalizeOptionalInteger(ctx.request.body?.data?.currentCount);
     const limitValue = normalizeOptionalInteger(ctx.request.body?.data?.limitValue);
-    const priceMonthlyUsd = normalizeOptionalPrice(ctx.request.body?.data?.priceMonthlyUsd);
 
     if (!['growth', 'enterprise'].includes(requestedPlan)) {
       throw new errors.ValidationError('Requested plan is not valid.');
     }
+
+    // Prices are set by the server; any price sent in the body (older clients) is ignored.
+    const growthPricing = requestedPlan === 'growth' ? getGrowthPricing(await getExchangeRate()) : null;
+    const priceMonthlyCop = growthPricing ? growthPricing.priceMonthlyCop : null;
+    const priceMonthlyUsd = growthPricing ? growthPricing.priceMonthlyUsd : null;
 
     const organization = await strapi.documents('api::organization.organization').findOne({
       documentId: organizationDocumentId,
@@ -77,6 +69,7 @@ export default {
         requestedAt: new Date().toISOString(),
         currentCount,
         limitValue,
+        priceMonthlyCop,
         priceMonthlyUsd,
         notes,
         organization: organizationDocumentId,

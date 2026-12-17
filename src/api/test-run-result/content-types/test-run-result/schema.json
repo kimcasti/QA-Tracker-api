@@ -24,6 +24,12 @@
     "evidenceImage": {
       "type": "text"
     },
+    "executedAt": {
+      "type": "datetime"
+    },
+    "executedByName": {
+      "type": "string"
+    },
     "bugTitle": {
       "type": "string"
     },

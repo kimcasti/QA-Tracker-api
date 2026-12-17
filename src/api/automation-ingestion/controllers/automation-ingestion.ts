@@ -7,7 +7,8 @@ import {
   getUserMemberships,
   getUserProjectAccessScope,
 } from '../../../utils/tenant';
-import { syncBatchTestRunResults } from '../../test-run-result/services/test-run-result';
+import { resolveActorName, syncBatchTestRunResults } from '../../test-run-result/services/test-run-result';
+import { AUTOMATION_ACTOR_NAME } from '../../../utils/result-execution-stamp';
 import { assertConnectionProject } from '../../../utils/automation-connection';
 
 type OpenRunPayload = {
@@ -381,7 +382,7 @@ export default {
       organization: organizationDocumentId,
       removeMissingResults: payload.removeMissingResults !== false,
       items: syncItems,
-    });
+    }, { actorName: (await resolveActorName(userId)) || AUTOMATION_ACTOR_NAME });
 
     const matchedCaseIds = new Set(matchedCases.map(item => item.testCaseId));
     const unmatchedExecutionCases = testCases

@@ -4,6 +4,7 @@ import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { getUserMemberships } from '../../../utils/tenant';
+import { buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
 
 type PublicUatSessionPayload = {
   externalParticipant?: unknown;
@@ -770,6 +771,12 @@ export default factories.createCoreController(
         documentId: existingResult.documentId,
         data: {
           ...(typeof nextResult !== 'undefined' ? { result: nextResult } : {}),
+          ...buildResultExecutionStamp({
+            nextResult,
+            currentResult: existingResult.result,
+            isCreate: false,
+            actorName: session.participantNameSnapshot || session.externalParticipant?.name || 'Cliente invitado',
+          }),
           ...(typeof nextNotes !== 'undefined' ? { notes: nextNotes || null } : {}),
           ...(typeof nextEvidenceImage !== 'undefined'
             ? { evidenceImage: nextEvidenceImage || null }

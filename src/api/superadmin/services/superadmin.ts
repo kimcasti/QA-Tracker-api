@@ -151,6 +151,7 @@ async function getBillingRequests() {
     handledAt: request.handledAt || null,
     currentCount: typeof request.currentCount === 'number' ? request.currentCount : null,
     limitValue: typeof request.limitValue === 'number' ? request.limitValue : null,
+    priceMonthlyCop: typeof request.priceMonthlyCop === 'number' ? request.priceMonthlyCop : null,
     priceMonthlyUsd:
       typeof request.priceMonthlyUsd === 'number' ? request.priceMonthlyUsd : Number(request.priceMonthlyUsd || 0) || null,
     notes: request.notes || null,

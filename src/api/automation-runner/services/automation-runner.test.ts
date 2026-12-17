@@ -430,3 +430,18 @@ test('a queued Test job cannot be claimed after the runner loses Test support', 
   assert.equal(f.state().jobs[0].state, 'interrupted');
   assert.equal(f.state().writes, 0);
 });
+
+test('runner results are stamped with the automation actor, changed rows only', async () => {
+  const f = fixture();
+  await f.register();
+  const job = await f.enqueue();
+  await service.poll(f.ctx({ claim: true }));
+  const manual = structuredClone(f.state().results[2]);
+  const results = refs.map(automationReference => ({ automationReference, status: 'passed' }));
+  await service.complete(f.ctx({ jobId: job.id, results }));
+  for (const row of f.state().results.slice(0, 2)) {
+    assert.equal(row.executedByName, 'Automatización');
+    assert.ok(Number.isFinite(Date.parse(row.executedAt)));
+  }
+  assert.deepEqual(f.state().results[2], manual);
+});

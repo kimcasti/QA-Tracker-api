@@ -38,6 +38,9 @@
     "limitValue": {
       "type": "integer"
     },
+    "priceMonthlyCop": {
+      "type": "integer"
+    },
     "priceMonthlyUsd": {
       "type": "decimal"
     },

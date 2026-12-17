@@ -1,8 +1,9 @@
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { ADMIN_ROLES } from '../../../utils/access';
+import { getExchangeRateNoWait, getGrowthPricing } from '../../../utils/exchange-rate';
 import {
-  PRO_PLAN_PRICE_MONTHLY_USD,
+  GROWTH_PLAN_PRICE_MONTHLY_COP,
   getAIUsageStatus,
   getExportUsageStatus,
   getEffectivePlan,
@@ -164,7 +165,8 @@ export default () => ({
         allowedByRole,
         canCreate: allowedByRole && !limitReached,
         limitReached,
-        upgradePriceMonthlyUsd: PRO_PLAN_PRICE_MONTHLY_USD,
+        upgradePriceMonthlyCop: GROWTH_PLAN_PRICE_MONTHLY_COP,
+        upgradePriceMonthlyUsd: getGrowthPricing(getExchangeRateNoWait()).priceMonthlyUsd,
         features: {
           ai: canUsePlanFeature(effectiveOrganizationPlan, 'ai'),
           templates: canUsePlanFeature(effectiveOrganizationPlan, 'templates'),

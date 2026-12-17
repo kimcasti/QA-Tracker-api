@@ -1,6 +1,8 @@
 import { errors } from '@strapi/utils';
 import { CATALOG, claimCatalogRequest, completeCatalogRequest, expireCatalogRequests } from '../../automation-catalog/services/automation-catalog';
 import { findAccessibleProject } from '../../automation-ingestion/controllers/automation-ingestion';
+import { resolveActorName } from '../../test-run-result/services/test-run-result';
+import { AUTOMATION_ACTOR_NAME, buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
 import { catalogInput, digest, fail, LEASE_MS, positiveId, referenceProblem, requiredString, validateOutcomes, type SelectedCase } from './protocol';
 
 const RUNNER = 'api::automation-runner.automation-runner' as any;
@@ -260,14 +262,16 @@ export default {
       // A delayed outbox must never overwrite a newer execution.
       const newer = await db(JOB).findOne({ where: { runId: job.runId, id: { $gt: job.id } } });
       if (newer || run.status !== 'draft') fail('La ejecución cambió; conserva el reporte local para revisión.');
+      const actorName = (await resolveActorName(job.requestedBy)) || AUTOMATION_ACTOR_NAME;
       for (const selected of job.cases as SelectedCase[]) {
         const row = run.results.find((r: any) => r.documentId === selected.resultId && r.testCase?.documentId === selected.caseId);
         if (!row || row.testCase.project?.documentId !== runner.projectId) fail('El caso ya no pertenece a esta ejecución.');
         const result = outcomes.find(o => o.automationReference === selected.reference)!;
+        const nextResult = result.status === 'passed' ? 'passed' : result.status === 'failed' ? 'failed' : 'not_executed';
         // Patch only selected existing rows: preserve ordering, bugs and every other result.
         await strapi.documents('api::test-run-result.test-run-result').update({ documentId: selected.resultId,
-          data: { result: result.status === 'passed' ? 'passed' : result.status === 'failed' ? 'failed' : 'not_executed',
-            notes: result.notes, evidenceImage: result.evidenceImage } });
+          data: { result: nextResult, notes: result.notes, evidenceImage: result.evidenceImage,
+            ...buildResultExecutionStamp({ nextResult, currentResult: row.result, isCreate: false, actorName }) } as any });
         await strapi.documents('api::test-case.test-case').update({ documentId: selected.caseId,
           data: { lastAutomationStatus: result.status, lastAutomationRunAt: now() } });
       }
