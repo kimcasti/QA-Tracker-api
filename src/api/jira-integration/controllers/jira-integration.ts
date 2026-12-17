@@ -4,6 +4,7 @@ import { withExploratoryRun, normalizeNotebook, RUN_UID } from '../../../utils/e
 import { getUserMemberships } from '../../../utils/tenant';
 import { ADMIN_ROLES, ENGINEERING_ROLES } from '../../../utils/access';
 import { resolveJiraCredentials } from '../../../utils/jira-account';
+import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 import { assertJiraProjectMembership, assertJiraWritesEnabled, isPdf, jiraAttachment, jiraClient, jiraCommentDocument, jiraDescription, jiraPages, JiraRequestError, JIRA_COMMENT_MAX, JIRA_PDF_MAX_BYTES, sanitizePdfFilename } from '../../../utils/jira';
 
 async function projectContext(ctx, configure = false) {
@@ -66,6 +67,7 @@ async function prepareIssue(ctx: any, exploratoryRun?: any, resolvedCredentials?
     const { project, credentials, userId } = exploratoryRun
       ? { ...await projectContext(ctx), credentials: resolvedCredentials }
       : await context(ctx);
+    assertProjectLoadedWritable(project);
     const client = connection(credentials);
     const destination = requireDestination(project);
     assertSameSite(destination, credentials);
@@ -132,6 +134,7 @@ async function createIssue(ctx: any) {
     let resolvedCredentials: Awaited<ReturnType<typeof resolveJiraCredentials>>;
     if (payload.exploratoryNoteId) {
       const authorized = await projectContext(ctx);
+      assertProjectLoadedWritable(authorized.project);
       // Authorize the persisted run before OAuth can rotate credentials. Its
       // durable token/reconnect writes must not enlist in a notebook rollback.
       await withExploratoryRun(ctx, payload.testRunId, async run => assertExploratoryRun(run, authorized.project));
@@ -268,6 +271,7 @@ async function getIssue(ctx: any) {
 async function commentIssue(ctx: any, files: any[]) {
   assertJiraWritesEnabled();
   const { project, userId } = await projectContext(ctx);
+  assertProjectLoadedWritable(project);
   const body = ctx.request.body || {};
   const issueKey = normalizeIssueKey(ctx.params.issueKey);
   const testRunId = identifierField(body.testRunId, 'La ejecución no es válida.', /^[A-Za-z0-9_-]{1,64}$/);
@@ -364,6 +368,7 @@ export default {
   }),
   configure: guarded(async ctx => {
     const { project, credentials, userId } = await context(ctx, true);
+    assertProjectLoadedWritable(project);
     const client = connection(credentials);
     const { projectId, issueTypeId } = ctx.request.body?.data || {};
     if (!projectId || !issueTypeId) throw new errors.ValidationError('Selecciona el proyecto y el tipo de incidencia de Jira.');

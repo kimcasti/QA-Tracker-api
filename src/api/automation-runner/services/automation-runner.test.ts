@@ -445,3 +445,42 @@ test('runner results are stamped with the automation actor, changed rows only', 
   }
   assert.deepEqual(f.state().results[2], manual);
 });
+
+// Proyecto archivado = solo lectura.
+const isArchived = (error: any) => {
+  assert.equal(error.status, 409);
+  assert.equal(error.details.code, 'PROJECT_ARCHIVED');
+  return true;
+};
+
+test('encolar un trabajo en un proyecto archivado se rechaza sin crear nada', async () => {
+  const f = fixture();
+  await f.register();
+  f.state().project.archivedAt = '2026-03-01T00:00:00.000Z';
+  await assert.rejects(f.enqueue(), isArchived);
+  assert.equal(f.state().jobs.length, 0);
+});
+
+test('la detección de catálogo y la asignación de referencias se rechazan en un proyecto archivado, pero la lectura sigue', async () => {
+  const f = fixture();
+  await service.register(f.ctx({ catalog: refs, catalogRefreshVersion: 1 }));
+  f.state().project.archivedAt = '2026-03-01T00:00:00.000Z';
+  await assert.rejects(catalogService.request(catalogCtx(f, { runnerId: 1, requestId: 'catalog', environment: 'local' })), isArchived);
+  await assert.rejects(catalogService.assign(catalogCtx(f, { requestId: 'assign', catalogHash: 'x', assignments: [{ caseId: 'c0', reference: refs[0], snapshot: 'x' }] })), isArchived);
+  assert.equal(f.state().catalogs.length, 0);
+  assert.equal(f.state().writes, 0);
+  const connections = await catalogService.connections(catalogCtx(f));
+  assert.equal(connections.length, 1);
+});
+
+test('completar un trabajo que quedó pendiente de un proyecto que se archivó después no escribe resultados', async () => {
+  const f = fixture();
+  await f.register();
+  await f.enqueue();
+  f.state().jobs[0].state = 'running';
+  f.state().project.archivedAt = '2026-03-01T00:00:00.000Z';
+  const results = refs.map(automationReference => ({ automationReference, status: 'passed' }));
+  await assert.rejects(service.complete(f.ctx({ jobId: 1, results })), isArchived);
+  assert.equal(f.state().writes, 0);
+  assert.equal(f.state().jobs[0].state, 'running');
+});

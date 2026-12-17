@@ -1,7 +1,9 @@
+import createError from 'http-errors';
 import { env, errors } from '@strapi/utils';
 import { INGEST_KEY_PATTERN, OBSERVATION_SOURCE_UID } from '../../../utils/observation';
 import { isIngestOriginAllowed, getWidgetOrigins, normalizeOrigin } from '../../../utils/observation-origins';
 import { createRateLimiter } from '../../../utils/rate-limit';
+import { isProjectArchived } from '../../../utils/project-archive';
 
 type Dependencies = {
   getOrigins: () => { clientUrls: string[]; widgetOrigins: string[] };
@@ -32,7 +34,7 @@ export function createIngestKeyPolicy(dependencies: Dependencies = defaults()) {
 
     const source = await strapi.documents(OBSERVATION_SOURCE_UID).findFirst({
       filters: { ingestKey: { $eq: key } },
-      populate: { project: { fields: ['documentId'] }, organization: { fields: ['documentId'] } },
+      populate: { project: { fields: ['documentId', 'archivedAt'] }, organization: { fields: ['documentId'] } },
     });
     if (!source || !source.project?.documentId || !source.organization?.documentId) {
       throw new errors.UnauthorizedError('Invalid ingest key.');
@@ -51,6 +53,14 @@ export function createIngestKeyPolicy(dependencies: Dependencies = defaults()) {
       if (!dependencies.allowConfig(rateKey)) throw new errors.RateLimitError('Too many requests. Try again in a minute.');
     } else if (!dependencies.allow(rateKey)) {
       throw new errors.RateLimitError('Too many observations. Try again in a minute.');
+    }
+
+    // Un proyecto archivado es de solo lectura. El widget es público: el mensaje no menciona el
+    // archivado ni la organización, solo que el formulario ya no recibe observaciones. La
+    // configuración (GET) se sigue sirviendo.
+    const method = String(ctx.request?.method ?? ctx.method ?? '').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && isProjectArchived(source.project)) {
+      throw createError(409, 'Este formulario ya no recibe observaciones.', { details: { code: 'OBSERVATIONS_CLOSED' } });
     }
 
     ctx.state.observationSource = {

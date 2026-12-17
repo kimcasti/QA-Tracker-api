@@ -2078,6 +2078,8 @@ export interface ApiProjectProject extends Struct.CollectionTypeSchema {
     applicationType: Schema.Attribute.Enumeration<
       ['web', 'mobile', 'web_mobile', 'api', 'desktop']
     >;
+    archivedAt: Schema.Attribute.DateTime;
+    archivedByName: Schema.Attribute.String;
     bugs: Schema.Attribute.Relation<'oneToMany', 'api::bug.bug'>;
     businessRules: Schema.Attribute.Text;
     contractNumber: Schema.Attribute.String;

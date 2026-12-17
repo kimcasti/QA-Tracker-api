@@ -255,6 +255,10 @@ test('functionality reorder updates only the requested sort orders for the same 
             organization: { documentId: 'org-1' }, organizationRole: { code: 'qa-lead' },
           }] };
         }
+        // La política comprueba que el proyecto no esté archivado.
+        if (uid === 'api::project.project') {
+          return { findOne: async () => ({ documentId: 'proj-1' }) };
+        }
         if (uid === 'api::functionality.functionality') {
           return {
             findOne: async ({ documentId }: { documentId: string }) => records.get(documentId) ?? null,

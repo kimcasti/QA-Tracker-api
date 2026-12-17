@@ -2,6 +2,7 @@ import { errors } from '@strapi/utils';
 import { CATALOG, claimCatalogRequest, completeCatalogRequest, expireCatalogRequests } from '../../automation-catalog/services/automation-catalog';
 import { findAccessibleProject } from '../../automation-ingestion/controllers/automation-ingestion';
 import { resolveActorName } from '../../test-run-result/services/test-run-result';
+import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 import { AUTOMATION_ACTOR_NAME, buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
 import { catalogInput, digest, fail, LEASE_MS, positiveId, referenceProblem, requiredString, validateOutcomes, type SelectedCase } from './protocol';
 
@@ -201,6 +202,7 @@ export default {
     const environment = body.environment === undefined ? 'local' : body.environment;
     if (!['local', 'test'].includes(environment)) fail('El ambiente debe ser local o test.');
     const run = await runAccess(ctx.state.user.id, ctx.params.runId);
+    assertProjectLoadedWritable(run.project);
     const requestKey = run.documentId + ':' + requiredString(body.requestId, 'Identificador', 80);
     positiveId(body.runnerId);
     if (!Array.isArray(body.caseIds) || !body.caseIds.length || body.caseIds.length > 200 ||
@@ -258,6 +260,7 @@ export default {
       const initialRun = await runAccess(ctx.state.user.id, job.runId);
       await lock(trx, 'api::test-run.test-run', initialRun.id);
       const run = await runAccess(ctx.state.user.id, job.runId);
+      assertProjectLoadedWritable(run.project);
       if (run.project.documentId !== runner.projectId || job.projectId !== runner.projectId) fail('Trabajo de otro proyecto.');
       // A delayed outbox must never overwrite a newer execution.
       const newer = await db(JOB).findOne({ where: { runId: job.runId, id: { $gt: job.id } } });

@@ -1,12 +1,15 @@
 import { ADMIN_ROLES, MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
 
 // El :documentId de la URL es el del PROYECTO: la autorización se resuelve sobre él.
-const policies = (allowedRoles: string[]) => [
+// `allowArchived`: revelar una cuenta es un POST que solo lee, así que sigue permitido en un
+// proyecto archivado (que es de solo lectura).
+const policies = (allowedRoles: string[], allowArchived = false) => [
   {
     name: 'global::tenant-access',
     config: {
       contentTypeUid: 'api::project.project',
       allowedRoles,
+      ...(allowArchived ? { allowArchived: true } : {}),
     },
   },
 ];
@@ -29,7 +32,7 @@ export default {
       method: 'POST',
       path: '/projects/:documentId/environment-accounts/:accountDocumentId/reveal',
       handler: 'project-environment-account.reveal',
-      config: { auth: {}, policies: policies(MANAGE_ROLES) },
+      config: { auth: {}, policies: policies(MANAGE_ROLES, true) },
     },
   ],
 };

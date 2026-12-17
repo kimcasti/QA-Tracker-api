@@ -4,6 +4,8 @@ async function countProjectsForOrganization(organizationDocumentId: string) {
       organization: {
         documentId: organizationDocumentId,
       },
+      // Los proyectos archivados no cuentan para el límite del plan.
+      archivedAt: { $null: true },
     },
   });
 }

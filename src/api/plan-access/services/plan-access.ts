@@ -14,6 +14,7 @@ import { recomputeOrganizationUsageSnapshot } from '../../../utils/organization-
 import { getUserMemberships } from '../../../utils/tenant';
 import { MANAGE_ROLES } from '../../../utils/access';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
+import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 
 async function findProjectByIdentifierForOrganizations(
   projectIdentifier: string,
@@ -82,6 +83,7 @@ async function resolveProjectAccess(userId: number, projectIdentifier: string) {
   return {
     organization: project.organization,
     roleCode: membership?.organizationRole?.code || '',
+    project,
   };
 }
 
@@ -92,8 +94,8 @@ async function getProjectOrganizationForUser(userId: number, projectIdentifier: 
 // AI and exports are actions, not reads: a Viewer (read-only) role cannot use them.
 // Resolves the project and its organization first, so the role is the one the user has
 // in that organization, and runs before any plan check.
-async function getProjectOrganizationForManager(userId: number, projectIdentifier: string) {
-  const { organization, roleCode } = await resolveProjectAccess(userId, projectIdentifier);
+async function getProjectOrganizationForManager(userId: number, projectIdentifier: string, writes = false) {
+  const { organization, roleCode, project } = await resolveProjectAccess(userId, projectIdentifier);
 
   if (!MANAGE_ROLES.includes(roleCode as any)) {
     throw createAccessError(
@@ -102,12 +104,15 @@ async function getProjectOrganizationForManager(userId: number, projectIdentifie
     );
   }
 
+  // Un proyecto archivado es de solo lectura: la IA con proyecto consume cupo y guarda resultados.
+  if (writes) assertProjectLoadedWritable(project);
+
   return organization;
 }
 
 export default {
   async authorizeAi(userId: number, projectIdentifier: string) {
-    const organization = await getProjectOrganizationForManager(userId, projectIdentifier);
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier, true);
     const effectivePlan = getEffectivePlan(organization);
     const aiUsageStatus = getAIUsageStatus(organization);
 

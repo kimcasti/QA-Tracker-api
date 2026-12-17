@@ -41,7 +41,7 @@ export default () => ({
               },
             },
           },
-          fields: ['documentId', 'key'],
+          fields: ['documentId', 'key', 'archivedAt'],
           populate: {
             organization: {
               fields: ['documentId', 'name'],
@@ -60,6 +60,7 @@ export default () => ({
       projects: visibleProjects.map(project => ({
         documentId: project.documentId,
         key: project.key,
+        archivedAt: project.archivedAt ?? null,
         organization: project.organization
           ? {
               documentId: project.organization.documentId,
@@ -110,7 +111,7 @@ export default () => ({
     const aiUsageStatus = getAIUsageStatus(activeOrganization);
     const exportUsageStatus = getExportUsageStatus(activeOrganization);
     const activeOrganizationProjectCount = activeOrganizationDocumentId
-      ? projects.filter(project => project.organization?.documentId === activeOrganizationDocumentId).length
+      ? projects.filter(project => project.organization?.documentId === activeOrganizationDocumentId && !project.archivedAt).length
       : 0;
     const organizationUsageSnapshot = activeOrganizationDocumentId
       ? await strapi

@@ -1,5 +1,6 @@
 import { errors } from '@strapi/utils';
 import { findAccessibleProject } from '../../automation-ingestion/controllers/automation-ingestion';
+import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 import { catalogInput, digest, fail, LEASE_MS, positiveId, requiredString } from '../../automation-runner/services/protocol';
 
 export const CATALOG = 'api::automation-catalog.automation-catalog' as any;
@@ -16,8 +17,10 @@ const publicRequest = (row: any) => ({ id: row.id, runnerId: row.runnerId, envir
 async function lock(trx: any, uid: any, id: number) {
   await trx(strapi.db.metadata.get(uid).tableName).where({ id }).forUpdate().first();
 }
-async function projectAccess(ctx: any) {
-  return findAccessibleProject(ctx.state.user.id, { projectKey: requiredString(ctx.params.projectKey, 'Proyecto') });
+async function projectAccess(ctx: any, writes = false) {
+  const project = await findAccessibleProject(ctx.state.user.id, { projectKey: requiredString(ctx.params.projectKey, 'Proyecto') });
+  if (writes) assertProjectLoadedWritable(project);
+  return project;
 }
 export async function expireCatalogRequests(runnerId?: number) {
   await db(CATALOG).updateMany({ where: { ...(runnerId ? { runnerId } : {}),
@@ -92,7 +95,7 @@ export default {
     }));
   },
   async request(ctx: any) {
-    const project = await projectAccess(ctx);
+    const project = await projectAccess(ctx, true);
     const body = ctx.request.body?.data || {};
     if (Object.keys(body).some(key => !['runnerId', 'environment', 'requestId'].includes(key))) fail('La detección no admite comandos ni opciones adicionales.');
     positiveId(body.runnerId);
@@ -127,7 +130,7 @@ export default {
     return { ...publicRequest(row), cases: row.state === 'completed' ? (await casesForProject(project.documentId)).map(caseView) : [] };
   },
   async assign(ctx: any) {
-    const project = await projectAccess(ctx);
+    const project = await projectAccess(ctx, true);
     const body = ctx.request.body?.data || {};
     const items = body.assignments as { caseId: string; reference: string; snapshot: string }[];
     if (!Array.isArray(items) || !items.length || items.length > 200 || items.some(item => !item ||

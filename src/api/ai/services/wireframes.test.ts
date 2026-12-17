@@ -365,3 +365,103 @@ test('five result entries must match the distinct persisted project screen IDs i
   assert.equal(f.rows[0].status,'partial',variant);assert.equal(f.rows[0].metadata.screens.length,5);assert.equal(f.charges,0,variant);
  }
 });
+
+// Eliminar una versión de Stitch es un borrado lógico: la fila sigue siendo el registro que evita generar o cobrar dos veces.
+const secondId='00000000-0000-4000-8000-000000000003';
+const unknownId='00000000-0000-4000-8000-0000000000ff';
+async function completedPair(){
+ const create=await implementation();const ctx=fixture();const {f,options}=ctx;
+ const service=create(options);
+ await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId});await f.jobs.shift()!();
+ return {create,...ctx,service};
+}
+test('deleting a completed version blanks content but keeps control fields, and list no longer returns it',async()=>{
+ const {f,service}=await completedPair();
+ assert.equal(f.charges,1);assert.equal(f.rows[0].status,'completed');
+ f.rows[0].imageDataUrl=png;f.rows[0].metadata.inputSnapshot={name:'x'};
+ const before=structuredClone(f.rows[0]);
+ assert.equal(await service.remove(7,'project1',requestId),undefined);
+ const row=f.rows[0];
+ assert.ok(Date.parse(row.metadata.deletedAt)>0);assert.equal(row.imageDataUrl,null);
+ for(const gone of ['screens','inputSnapshot','flowSummary','projectName'])assert.equal(gone in row.metadata,false,gone);
+ for(const key of ['id','requestKey','projectKey','organizationKey','ownerRun','activeKey','startedAt','status'])assert.deepEqual(row[key],before[key],key);
+ assert.equal(row.metadata.accountingStatus,'completed');
+ assert.deepEqual((await service.list(7,'project1')).versions,[]);
+ assert.equal(f.rows.length,1);assert.equal(f.charges,1);assert.equal(f.outbound,1);
+});
+test('deleting is refused with 409 while generating, partial, uncertain or with unconfirmed accounting, and nothing changes',async()=>{
+ const create=await implementation();
+ for(const [status,accounting] of [['generating',undefined],['partial',undefined],['uncertain',undefined],['completed','pending'],['completed','uncertain'],['error','pending']] as const){
+  const {f,options}=fixture();const row=seedSource(f,status);if(accounting)f.rows[0].metadata.accountingStatus=accounting;
+  const snapshot=structuredClone(f.rows);
+  await assert.rejects(create(options).remove(7,'project1',requestId),(error:any)=>{
+   assert.equal(error.status,409);assert.equal(error.message,'Esta versión todavía se está generando o no se pudo confirmar, y no se puede eliminar.');return true;},`${status}/${accounting}`);
+  assert.deepEqual(f.rows,snapshot);assert.equal(row.id,1);
+ }
+ const {f,options}=fixture();seedSource(f,'error');f.rows[0].metadata.accountingStatus='completed';
+ await create(options).remove(7,'project1',requestId);assert.ok(f.rows[0].metadata.deletedAt);
+});
+test('delete validates the version id, the scope and the role before touching anything',async()=>{
+ const create=await implementation();
+ const {f,options}=fixture();seedSource(f);const service=create(options);const snapshot=structuredClone(f.rows);
+ await assert.rejects(service.remove(7,'project1','not-a-uuid'),/Invalid wireframe version id/);
+ await assert.rejects(service.remove(7,'project1',unknownId),{name:'NotFoundError'});
+ f.rows[0].projectKey='project2';
+ await assert.rejects(service.remove(7,'project1',requestId),{name:'NotFoundError'});
+ f.rows[0].projectKey='project1';f.rows[0].organizationKey='other-org';
+ await assert.rejects(service.remove(7,'project1',requestId),{name:'NotFoundError'});
+ f.rows[0].organizationKey='org1';
+ f.role='viewer';await assert.rejects(service.remove(7,'project1',requestId),/role/i);f.role='owner';
+ f.assigned=false;await assert.rejects(service.remove(7,'project1',requestId),/not assigned/i);f.assigned=true;
+ assert.deepEqual(f.rows,snapshot);
+ await service.remove(7,'project1',requestId);
+ await assert.rejects(service.remove(7,'project1',requestId),{name:'NotFoundError'});
+});
+test('retrying a deleted requestId neither regenerates nor charges, for plain and revision requests',async()=>{
+ const {f,service}=await completedPair();
+ await service.remove(7,'project1',requestId);const rows=structuredClone(f.rows);
+ await assert.rejects(service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId}),(error:any)=>{assert.equal(error.status,409);return true;});
+ assert.equal(f.jobs.length,0);assert.equal(f.outbound,1);assert.equal(f.charges,1);assert.deepEqual(f.rows,rows);
+});
+test('when nothing visible is left a new version can be generated from scratch',async()=>{
+ const {f,service}=await completedPair();
+ await service.remove(7,'project1',requestId);
+ const fresh=await service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId:secondId});
+ assert.equal(fresh.status,'generating');assert.equal(f.jobs.length,1);assert.equal(f.rows.length,2);
+ await f.jobs.shift()!();
+ assert.equal(f.charges,2);assert.deepEqual((await service.list(7,'project1')).versions.map(version=>version.id),[secondId]);
+ assert.equal(f.rows[0].metadata.followedBy,undefined);
+});
+test('revision keeps working after the latest version is deleted: the last NOT deleted is the source and a supersededBy pointing to a deleted row does not block it',async()=>{
+ const create=await implementation();const {f,options}=fixture();const old=seedSource(f);const service=create(options);
+ await service.generate(7,revisionInput);await f.jobs.shift()!();
+ assert.equal(f.rows[0].metadata.supersededBy,revisionId);assert.equal(f.rows[1].status,'completed');
+ await service.remove(7,'project1',revisionId);
+ assert.deepEqual((await service.list(7,'project1')).versions.map(version=>version.id),[requestId]);
+ const again={...revisionInput,requestId:secondId,sourceVersionId:requestId};
+ const third=await service.generate(7,again);
+ assert.equal(third.status,'generating');assert.equal(f.rows.length,3);
+ assert.equal(f.rows[0].metadata.supersededBy,secondId);
+ assert.equal(f.rows[0].metadata.archivedClaim.activeKey,old.activeKey);
+ await f.jobs.shift()!();assert.equal(f.rows[2].status,'completed');assert.equal(f.charges,2);
+ // La versión borrada ya no es origen válido.
+ await assert.rejects(service.generate(7,{...revisionInput,requestId:'00000000-0000-4000-8000-000000000004',sourceVersionId:revisionId}),/latest authorized/);
+ // Y reintentar su requestId no regenera ni cobra.
+ const charges=f.charges,outbound=f.outbound;
+ await assert.rejects(service.generate(7,revisionInput),(error:any)=>{assert.equal(error.status,409);return true;});
+ assert.equal(f.charges,charges);assert.equal(f.outbound,outbound);assert.equal(f.rows.length,3);
+});
+test('a superseded version still blocks as a revision source while its replacement is visible',async()=>{
+ const create=await implementation();const {f,options}=fixture();seedSource(f);const service=create(options);
+ await service.generate(7,revisionInput);await f.jobs.shift()!();
+ await assert.rejects(service.generate(7,{...revisionInput,requestId:secondId,sourceVersionId:requestId}),/latest authorized/);
+});
+test('deleting serializes with generation through the per-project tail',async()=>{
+ const {f,service}=await completedPair();
+ const order:string[]=[];
+ const removal=service.remove(7,'project1',requestId).then(()=>order.push('removed'));
+ const generation=service.generate(7,{projectId:'project1',confirmedExternalSend:true,requestId:secondId}).then(()=>order.push('generated'));
+ await Promise.all([removal,generation]);
+ assert.deepEqual(order,['removed','generated']);
+ assert.equal(f.rows.length,2);
+});

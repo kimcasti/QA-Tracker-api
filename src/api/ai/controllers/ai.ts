@@ -137,6 +137,18 @@ export default {
     const userId = requireUserId(ctx);
     ctx.body = { data: await strapi.service('api::ai.wireframe-sketches' as any).generate(userId, getData(ctx)) };
   },
+  async deleteProjectWireframe(ctx) {
+    const userId = requireUserId(ctx);
+    await strapi.service('api::ai.wireframes' as any).remove(userId, ctx.query?.projectId, ctx.params?.versionId);
+    ctx.status = 204;
+    ctx.body = null;
+  },
+  async deleteProjectWireframeSketch(ctx) {
+    const userId = requireUserId(ctx);
+    await strapi.service('api::ai.wireframe-sketches' as any).remove(userId, ctx.query?.projectId, ctx.params?.versionId);
+    ctx.status = 204;
+    ctx.body = null;
+  },
   async interpretExecutionEvidence(ctx) {
     const userId = requireUserId(ctx);
     const data = getData(ctx);

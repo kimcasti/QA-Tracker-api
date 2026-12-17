@@ -79,3 +79,28 @@ test('exhausting submit does not block config', async () => {
   await assert.rejects(() => policy(ctx(headers), {}, { strapi }), { name: 'RateLimitError' });
   assert.equal(await policy(ctx(headers), { bucket: 'config' }, { strapi }), true);
 });
+
+test('un proyecto archivado deja de recibir observaciones con un mensaje neutro, pero la configuración se sigue sirviendo', async () => {
+  const { strapi, policy, ctx, queries } = setup({ project: { documentId: 'p1', archivedAt: '2026-01-01T00:00:00.000Z' }, organization: { documentId: 'o1' } });
+  const headers = { authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' };
+  const submit = ctx(headers);
+  submit.request.method = 'POST';
+  await assert.rejects(() => policy(submit, {}, { strapi }), (error: any) => {
+    assert.equal(error.status, 409);
+    assert.equal(error.message, 'Este formulario ya no recibe observaciones.');
+    assert.equal(/archiv/i.test(error.message), false);
+    assert.equal(submit.state.observationSource, undefined);
+    return true;
+  });
+  const config = ctx(headers);
+  config.request.method = 'GET';
+  assert.equal(await policy(config, { bucket: 'config' }, { strapi }), true);
+  assert.deepEqual(queries[0][1].populate.project.fields, ['documentId', 'archivedAt']);
+});
+
+test('un origen no permitido sigue recibiendo 403 aunque el proyecto esté archivado (no revela el estado)', async () => {
+  const { strapi, policy, ctx } = setup({ project: { documentId: 'p1', archivedAt: '2026-01-01T00:00:00.000Z' }, organization: { documentId: 'o1' } });
+  const submit = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://evil.example' });
+  submit.request.method = 'POST';
+  await assert.rejects(() => policy(submit, {}, { strapi }), { name: 'ForbiddenError' });
+});

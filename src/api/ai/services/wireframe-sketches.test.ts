@@ -40,6 +40,11 @@ function fixture() {
       if (f.failCreateAfterInsert) throw new Error('unique request');
       return structuredClone(f.rows[f.rows.length - 1]);
     },
+    delete: async ({ where }: any) => {
+      f.events.push('delete');
+      const index = f.rows.findIndex(row => match(row, where));
+      return index < 0 ? null : f.rows.splice(index, 1)[0];
+    },
   };
   const strapi: any = {
     documents: () => ({ findOne: async () => structuredClone(f.project) }),
@@ -244,4 +249,73 @@ test('el solicitante por defecto de bocetos espera 120 s a Gemini antes de caer 
   assert.equal((await result).id, requestId);
   assert.equal(attempts, 2);
   assert.equal(f.charges, 1);
+});
+
+const otherId = '00000000-0000-4000-8000-000000000002';
+
+test('eliminar borra solo esa versión, no llama a la IA ni cobra', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  await service.generate(7, input());
+  await service.generate(7, input(otherId));
+  f.events.length = 0;
+  assert.equal(await service.remove(7, 'project1', requestId), undefined);
+  assert.deepEqual(f.events, ['delete']);
+  assert.deepEqual(f.rows.map(row => row.requestKey), [otherId]);
+  assert.deepEqual((await service.list(7, 'project1')).versions.map(version => version.id), [otherId]);
+  assert.equal(f.aiCalls, 2);
+  assert.equal(f.charges, 2);
+});
+
+test('eliminar: 404 si no existe o es de otro proyecto u organización; el id debe ser UUID', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  await service.generate(7, input());
+  await assert.rejects(service.remove(7, 'project1', 'no-uuid'), { name: 'ValidationError' });
+  await assert.rejects(service.remove(7, 'project1', otherId), { name: 'NotFoundError' });
+  f.rows[0].projectKey = 'project2';
+  await assert.rejects(service.remove(7, 'project1', requestId), { name: 'NotFoundError' });
+  f.rows[0].projectKey = 'project1';
+  f.rows[0].organizationKey = 'org2';
+  await assert.rejects(service.remove(7, 'project1', requestId), { name: 'NotFoundError' });
+  assert.equal(f.rows.length, 1);
+});
+
+test('eliminar exige el mismo permiso que generar (un viewer no puede)', async () => {
+  const { f, options } = fixture();
+  const service = createWireframeSketchesService(options);
+  await service.generate(7, input());
+  f.role = 'viewer';
+  await assert.rejects(service.remove(7, 'project1', requestId), /role/i);
+  assert.equal(f.rows.length, 1);
+});
+
+test('el controlador responde 204 y la ruta DELETE está declarada con la política de membresía y la acción expuesta', async () => {
+  const calls: any[] = [];
+  const previous = (globalThis as any).strapi;
+  (globalThis as any).strapi = { service: (uid: string) => ({ remove: async (...args: any[]) => { calls.push([uid, ...args]); } }) };
+  try {
+    for (const [action, uid, path] of [
+      ['deleteProjectWireframeSketch', 'api::ai.wireframe-sketches', '/ai/project/wireframe-sketches/:versionId'],
+      ['deleteProjectWireframe', 'api::ai.wireframes', '/ai/project/wireframes/:versionId'],
+    ] as const) {
+      const route = routes.routes.find(item => item.method === 'DELETE' && item.path === path)!;
+      assert.ok(route, path);
+      assert.equal(route.handler, `ai.${action}`);
+      assert.deepEqual(route.config.policies, ['global::has-active-membership']);
+      assert.deepEqual(route.config.auth, {});
+      assert.ok((EXPOSED_ACTIONS as readonly string[]).includes(`api::ai.ai.${action}`));
+      const ctx: any = { state: { user: { id: 7 } }, query: { projectId: 'project1' }, params: { versionId: requestId } };
+      await (controller as any)[action](ctx);
+      assert.equal(ctx.status, 204);
+      assert.equal(ctx.body, null);
+      await assert.rejects((controller as any)[action]({ ...ctx, state: {} }), /Authentication/);
+    }
+    assert.deepEqual(calls, [
+      ['api::ai.wireframe-sketches', 7, 'project1', requestId],
+      ['api::ai.wireframes', 7, 'project1', requestId],
+    ]);
+  } finally {
+    (globalThis as any).strapi = previous;
+  }
 });

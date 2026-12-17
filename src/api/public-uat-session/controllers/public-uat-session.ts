@@ -5,6 +5,7 @@ import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { getUserMemberships } from '../../../utils/tenant';
 import { buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
+import { isProjectArchived } from '../../../utils/project-archive';
 
 type PublicUatSessionPayload = {
   externalParticipant?: unknown;
@@ -350,7 +351,8 @@ function mapPublicSessionResponse(session: any) {
       expiresAt: session.expiresAt || null,
       activatedAt: session.activatedAt || null,
       completedAt: session.completedAt || null,
-      readOnly: session.status === 'completed' || Boolean(session.completionLocked),
+      // Un proyecto archivado es de solo lectura: se informa igual que una sesión ya cerrada.
+      readOnly: session.status === 'completed' || Boolean(session.completionLocked) || isProjectArchived(session.project),
       allowResultEditing: Boolean(session.allowResultEditing),
       allowEvidenceUpload: Boolean(session.allowEvidenceUpload),
       allowCommentEditing: Boolean(session.allowCommentEditing),
@@ -738,7 +740,7 @@ export default factories.createCoreController(
       }
 
       const session = await validatePublicSessionToken(token);
-      if (session.status !== 'active' || session.completionLocked) {
+      if (session.status !== 'active' || session.completionLocked || isProjectArchived(session.project)) {
         throw new errors.ForbiddenError('This public UAT session is read-only.');
       }
 
@@ -805,7 +807,7 @@ export default factories.createCoreController(
       const data = await strapi.db.transaction(async ({ trx }) => {
         const { session: lockedSession } = await getLockedSession(trx, initialSession.testRun?.documentId);
         const session = await validatePublicSessionToken(token, lockedSession);
-        if (session.status !== 'active' || session.completionLocked) {
+        if (session.status !== 'active' || session.completionLocked || isProjectArchived(session.project)) {
           throw new errors.ForbiddenError('This public UAT session is already closed.');
         }
 

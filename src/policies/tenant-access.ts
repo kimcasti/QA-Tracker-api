@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError, createMembershipAccessError } from '../utils/access-errors';
+import { assertProjectWritable } from '../utils/project-archive';
 import {
   extractConnectedDocumentId,
   getUserMembershipAccessError,
@@ -17,6 +18,9 @@ import {
 type TenantPolicyConfig = {
   allowedRoles?: string[];
   contentTypeUid: string;
+  // Rutas que cambian de método pero solo leen (o que archivan/recuperan): se permiten aunque
+  // el proyecto esté archivado.
+  allowArchived?: boolean;
 };
 
 const PROJECT_SCOPED_CONTENT_TYPES = new Set([
@@ -42,6 +46,14 @@ const PROJECT_SCOPED_CONTENT_TYPES = new Set([
   'api::delivery-activity-template.delivery-activity-template',
   'api::external-participant.external-participant',
   'api::public-uat-session.public-uat-session',
+]);
+
+// Tipos con proyecto cuyas escrituras se bloquean si el proyecto está archivado. Los participantes
+// externos son contactos de la organización y no se bloquean; los tipos sin proyecto tampoco.
+export const PROJECT_WITH_ARCHIVE_GUARD = new Set([
+  ...[...PROJECT_SCOPED_CONTENT_TYPES].filter(uid => uid !== 'api::external-participant.external-participant'),
+  'api::automation-import-history.automation-import-history',
+  'api::delivery-activity-template.delivery-activity-template',
 ]);
 
 type TenantPolicyContext = {
@@ -73,6 +85,9 @@ type TenantPolicyDependencies = {
   getProjectDocumentIdFromPayload: typeof getProjectDocumentIdFromPayload;
   getUserProjectAccessScope: typeof getUserProjectAccessScope;
   getUserMemberships: typeof getUserMemberships;
+  // Opcional para que las dependencias parciales de las pruebas sigan valiendo; el valor por
+  // defecto es la comprobación real.
+  assertProjectWritable?: typeof assertProjectWritable;
 };
 
 export function createTenantAccessPolicy(
@@ -86,6 +101,7 @@ export function createTenantAccessPolicy(
     getProjectDocumentIdFromPayload,
     getUserProjectAccessScope,
     getUserMemberships,
+    assertProjectWritable,
   },
 ) {
   return async (
@@ -237,6 +253,19 @@ export function createTenantAccessPolicy(
     }
     if (destinationOrganizationId) {
       authorize(destinationOrganizationId, payloadProjectId ?? sourceProjectId);
+    }
+
+    // Solo lectura de proyectos archivados. Va después de autorizar, para no revelar a otra
+    // organización que el proyecto existe, y mira el proyecto de origen y el de destino.
+    const method = (policyContext.request.method || '').toUpperCase();
+    if (dependencies.assertProjectWritable && !config.allowArchived && method !== 'GET' && method !== 'HEAD' &&
+        PROJECT_WITH_ARCHIVE_GUARD.has(config.contentTypeUid)) {
+      const archiveSourceProjectId = sourceProjectId ?? (sourceDocumentId && !PROJECT_SCOPED_CONTENT_TYPES.has(sourceContentTypeUid)
+        ? await dependencies.getProjectDocumentIdFromEntity(strapi, sourceContentTypeUid, sourceDocumentId)
+        : null);
+      for (const projectId of new Set([archiveSourceProjectId, payloadProjectId])) {
+        if (projectId) await dependencies.assertProjectWritable(strapi, projectId, policyContext.state);
+      }
     }
 
     return true;

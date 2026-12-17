@@ -13,6 +13,12 @@ import {
 import { isApplicationType } from '../application-type';
 import { normalizeProjectEnvironments } from '../project-environments';
 import { deleteOrphanedAccounts } from '../../project-environment-account/cleanup';
+import { resolveActorName } from '../../test-run-result/services/test-run-result';
+import {
+  createProjectHasRunningJobError,
+  hasRunningAutomationJob,
+  withOrganizationLock,
+} from '../../../utils/project-archive';
 import {
   getAllowedOrganizationDocumentIds,
   getUserMemberships,
@@ -31,10 +37,10 @@ type ProjectPayload = {
   purpose?: string;
   coreRequirements?: unknown;
   businessRules?: string;
-  aiProjectInsights?: string;
-  aiWireframeBrief?: string;
-  aiProjectInsightsContextHash?: string;
-  aiWireframeBriefContextHash?: string;
+  aiProjectInsights?: string | null;
+  aiWireframeBrief?: string | null;
+  aiProjectInsightsContextHash?: string | null;
+  aiWireframeBriefContextHash?: string | null;
   applicationType?: string | null;
   serviceBillingPhases?: unknown;
   proposalType?: 'phases' | 'services' | 'mixed' | null;
@@ -57,6 +63,7 @@ type ProjectControllerDependencies = {
   assertOrganizationLimitAvailable: typeof assertOrganizationLimitAvailable;
   assertOrganizationFeatureAvailable: typeof assertOrganizationFeatureAvailable;
   getEffectivePlan: typeof getEffectivePlan;
+  resolveActorName: typeof resolveActorName;
   adminRoles: readonly string[];
 };
 
@@ -75,6 +82,7 @@ function resolveDependencies(
     assertOrganizationLimitAvailable,
     assertOrganizationFeatureAvailable,
     getEffectivePlan,
+    resolveActorName,
     adminRoles: ADMIN_ROLES,
     ...overrides,
   };
@@ -377,14 +385,24 @@ export function createProjectController(input: CreateProjectControllerInput) {
         });
       }
 
-      const created = await input.strapi.documents('api::project.project').create({
-        data: {
-          ...normalizeProjectData(payload),
-          organization: organizationDocumentId,
-        },
-        populate: {
-          organization: true,
-        },
+      // El cupo se vuelve a comprobar con la organización bloqueada: así crear y recuperar un
+      // proyecto archivado a la vez no pueden pasar los dos por el último cupo libre.
+      const created = await withOrganizationLock(input.strapi, organizationDocumentId, async () => {
+        await dependencies.assertOrganizationLimitAvailable({
+          organizationDocumentId,
+          limitKey: 'projects',
+          resourceLabel: 'proyectos',
+        });
+
+        return input.strapi.documents('api::project.project').create({
+          data: {
+            ...normalizeProjectData(payload),
+            organization: organizationDocumentId,
+          },
+          populate: {
+            organization: true,
+          },
+        });
       });
 
       ctx.body = { data: created };
@@ -460,6 +478,98 @@ export function createProjectController(input: CreateProjectControllerInput) {
       }
 
       ctx.body = { data: updated };
+    },
+
+    // Archivar es solo lectura reversible: no toca `status` ni borra nada. Es idempotente y el
+    // archivado de un proyecto ya archivado conserva su fecha y su autor.
+    async archive(ctx) {
+      const userId = ctx.state.user?.id;
+      const documentId = ctx.params.documentId || ctx.params.id;
+
+      if (!userId) {
+        throw new errors.UnauthorizedError('Authentication is required.');
+      }
+
+      if (!documentId) {
+        throw new errors.ValidationError('Project documentId is required.');
+      }
+
+      const project = await ensureProjectAccess(input, userId, documentId);
+
+      if (project.archivedAt) {
+        ctx.body = { data: project };
+        return;
+      }
+
+      if (await hasRunningAutomationJob(input.strapi, documentId)) {
+        throw createProjectHasRunningJobError();
+      }
+
+      const archived = await input.strapi.documents('api::project.project').update({
+        documentId,
+        data: {
+          archivedAt: new Date().toISOString(),
+          archivedByName: (await dependencies.resolveActorName(userId)) || null,
+        } as any,
+        populate: {
+          organization: true,
+        },
+      });
+
+      ctx.body = { data: archived };
+    },
+
+    // Recuperar ocupa un cupo del plan, igual que crear: se comprueba con la organización bloqueada.
+    async unarchive(ctx) {
+      const userId = ctx.state.user?.id;
+      const documentId = ctx.params.documentId || ctx.params.id;
+
+      if (!userId) {
+        throw new errors.UnauthorizedError('Authentication is required.');
+      }
+
+      if (!documentId) {
+        throw new errors.ValidationError('Project documentId is required.');
+      }
+
+      const project = await ensureProjectAccess(input, userId, documentId);
+      const organizationDocumentId = project.organization?.documentId;
+
+      if (!project.archivedAt) {
+        ctx.body = { data: project };
+        return;
+      }
+
+      if (!organizationDocumentId) {
+        throw new errors.ValidationError('Project organization is required.');
+      }
+
+      const restored = await withOrganizationLock(input.strapi, organizationDocumentId, async () => {
+        const current = await input.strapi.documents('api::project.project').findOne({
+          documentId,
+          populate: { organization: true },
+        });
+
+        if (!current?.archivedAt) {
+          return current;
+        }
+
+        await dependencies.assertOrganizationLimitAvailable({
+          organizationDocumentId,
+          limitKey: 'projects',
+          resourceLabel: 'proyectos',
+        });
+
+        return input.strapi.documents('api::project.project').update({
+          documentId,
+          data: { archivedAt: null, archivedByName: null } as any,
+          populate: {
+            organization: true,
+          },
+        });
+      });
+
+      ctx.body = { data: restored };
     },
 
     async storyMap(ctx) {

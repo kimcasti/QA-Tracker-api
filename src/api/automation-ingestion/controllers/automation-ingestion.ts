@@ -10,6 +10,7 @@ import {
 import { resolveActorName, syncBatchTestRunResults } from '../../test-run-result/services/test-run-result';
 import { AUTOMATION_ACTOR_NAME } from '../../../utils/result-execution-stamp';
 import { assertConnectionProject } from '../../../utils/automation-connection';
+import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 
 type OpenRunPayload = {
   projectKey?: string | null;
@@ -54,6 +55,7 @@ type AccessibleProject = {
   documentId: string;
   key: string;
   name?: string | null;
+  archivedAt?: string | null;
   organization?: {
     documentId?: string | null;
   } | null;
@@ -138,7 +140,7 @@ export async function findAccessibleProject(userId: number, payload: OpenRunPayl
       : {
           key: projectKey,
         },
-    fields: ['documentId', 'key', 'name'],
+    fields: ['documentId', 'key', 'name', 'archivedAt'],
     populate: {
       organization: {
         fields: ['documentId'],
@@ -214,6 +216,7 @@ export default {
     const project = await findAccessibleProject(userId, payload);
     assertConnectionProject(ctx, project.documentId);
     const { organizationDocumentId } = await ensureEngineeringProjectAccess(userId, project);
+    assertProjectLoadedWritable(project);
 
     const created = await strapi.documents('api::test-run.test-run').create({
       data: {
@@ -275,7 +278,7 @@ export default {
       populate: {
         organization: true,
         project: {
-          fields: ['documentId', 'key', 'name'],
+          fields: ['documentId', 'key', 'name', 'archivedAt'],
           populate: {
             organization: {
               fields: ['documentId'],
@@ -292,6 +295,7 @@ export default {
     const project = testRun.project as AccessibleProject;
     assertConnectionProject(ctx, project.documentId);
     const { organizationDocumentId } = await ensureEngineeringProjectAccess(userId, project);
+    assertProjectLoadedWritable(project);
 
     const testCases = await getProjectAutomationTestCases(project.documentId);
     const testCaseByReference = new Map<string, ProjectAutomationTestCase>();

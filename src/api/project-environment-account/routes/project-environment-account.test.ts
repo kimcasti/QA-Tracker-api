@@ -28,7 +28,11 @@ test('routes expose list, replace and reveal on the project with tenant policies
   routes.forEach((route, index) => {
     assert.notEqual(route.config.auth, false);
     assert.deepEqual(route.config.policies, [
-      { name: 'global::tenant-access', config: { contentTypeUid: 'api::project.project', allowedRoles: expectedRoles[index] } },
+      {
+        name: 'global::tenant-access',
+        // `reveal` solo lee: sigue permitido en un proyecto archivado.
+        config: { contentTypeUid: 'api::project.project', allowedRoles: expectedRoles[index], ...(route.handler.endsWith('.reveal') ? { allowArchived: true } : {}) },
+      },
     ]);
     assert.ok((EXPOSED_ACTIONS as readonly string[]).includes(`api::project-environment-account.${route.handler}`));
   });

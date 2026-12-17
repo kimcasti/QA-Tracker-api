@@ -49,6 +49,18 @@ export function createWireframeSketchesService(options: Options) {
       return { versions };
     },
 
+    // Borra esa versión. Se busca por requestKey dentro del ámbito proyecto + organización, así que una
+    // versión de otro proyecto u organización es indistinguible de una que no existe.
+    async remove(userId: number, projectId: string, versionId: string): Promise<void> {
+      if (typeof versionId !== 'string' || !UUID.test(versionId)) {
+        throw new errors.ValidationError('Versión de boceto no válida.');
+      }
+      const project = await authorizeWireframeProject(strapi, userId, projectId, true, authorize);
+      const row = await repository().findOne({ where: { ...scope(project), requestKey: versionId } });
+      if (!row) throw new errors.NotFoundError('Boceto no encontrado.');
+      await repository().delete({ where: { id: row.id } });
+    },
+
     async generate(userId: number, input: any): Promise<SketchVersion> {
       if (
         !input || typeof input !== 'object' || Array.isArray(input) ||

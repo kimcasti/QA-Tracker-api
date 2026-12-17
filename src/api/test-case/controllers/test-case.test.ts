@@ -240,6 +240,8 @@ test('test-case reorder updates only the requested sort orders for the same func
             organization: { documentId: 'org-1' }, organizationRole: { code: 'qa-lead' },
           }] };
         }
+        // La política comprueba que el proyecto no esté archivado.
+        if (uid === 'api::project.project') return { findOne: async () => ({ documentId: 'proj-1' }) };
         if (uid !== 'api::test-case.test-case') throw new Error(`Unexpected uid: ${uid}`);
         return {
           findOne: async ({ documentId }: { documentId: keyof typeof records }) => records[documentId],

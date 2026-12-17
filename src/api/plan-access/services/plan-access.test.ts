@@ -130,3 +130,31 @@ test('plan-access exposes plan codes for AI and exports', async () => {
     },
   );
 });
+
+// Proyecto archivado = solo lectura: la IA con proyecto consume cupo y guarda resultados.
+function createArchivedStrapiMock(roleCode: string, organization: Record<string, unknown>) {
+  const mock = createStrapiMock(roleCode, organization) as any;
+  const documents = mock.documents.bind(mock);
+  mock.documents = (uid: string) => uid === 'api::project.project'
+    ? { findFirst: async () => ({ documentId: 'project-1', archivedAt: '2026-01-01T00:00:00.000Z', organization: { documentId: 'org-1', ...organization } }) }
+    : documents(uid);
+  return mock;
+}
+
+test('plan-access rechaza la IA en un proyecto archivado con PROJECT_ARCHIVED, pero deja exportar y ver reportes', async () => {
+  await withStrapi(createArchivedStrapiMock('manager', growthOrganization), async () => {
+    await assert.rejects(() => planAccess.authorizeAi(1, 'project-1'), (error: any) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.details.code, 'PROJECT_ARCHIVED');
+      return true;
+    });
+    assert.equal((await planAccess.authorizeExport(1, 'project-1')).allowed, true);
+    assert.equal((await planAccess.authorizeReport(1, 'project-1', 'qaStatusSummary')).allowed, true);
+  });
+});
+
+test('plan-access da prioridad al rol: un viewer recibe ROLE_NOT_ALLOWED aunque el proyecto esté archivado', async () => {
+  await withStrapi(createArchivedStrapiMock('viewer', growthOrganization), async () => {
+    await assert.rejects(() => planAccess.authorizeAi(1, 'project-1'), assertRoleNotAllowed);
+  });
+});

@@ -10,6 +10,11 @@ export default {
       handler: method === 'GET' ? 'ai.listProjectWireframeSketches' : 'ai.generateProjectWireframeSketch',
       config: { auth: {}, policies: ['global::has-active-membership'] },
     })),
+    ...(['wireframes', 'wireframe-sketches'] as const).map(collection => ({
+      method: 'DELETE' as const, path: `/ai/project/${collection}/:versionId`,
+      handler: collection === 'wireframes' ? 'ai.deleteProjectWireframe' : 'ai.deleteProjectWireframeSketch',
+      config: { auth: {}, policies: ['global::has-active-membership'] },
+    })),
     {
       method: 'POST',
       path: '/ai/execution-evidence/interpret',

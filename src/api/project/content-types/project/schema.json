@@ -98,6 +98,12 @@
     "proposalOwner": {
       "type": "string"
     },
+    "archivedAt": {
+      "type": "datetime"
+    },
+    "archivedByName": {
+      "type": "string"
+    },
     "organization": {
       "type": "relation",
       "relation": "manyToOne",
