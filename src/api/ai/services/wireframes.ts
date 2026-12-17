@@ -6,6 +6,7 @@ import { authorizeWireframeProject } from './wireframe-scope';
 import { buildStitchFlowPrompt, normalizeWireframeBriefInput } from './wireframe-prompt';
 import { createStitchProvider, validatedPngDataUrl } from './stitch-provider';
 import tenantAccess from '../../../policies/tenant-access';
+import { WIREFRAME_CREATE_ROLES } from '../../../utils/access';
 export const WIREFRAME_UID = 'api::stitch-wireframe.stitch-wireframe';
 export type WireframeVersion = {id:string;status:'generating'|'completed'|'partial'|'error'|'uncertain';createdAt:string;stitchUrl?:string;message?:string;flowSummary?:string;screens:Array<{id:string;title:string;imageDataUrl?:string}>};
 type Options = {strapi:any;authorize?:typeof tenantAccess;configured?:()=>boolean;schedule?:(job:()=>Promise<void>)=>void;provider?:any};
@@ -79,7 +80,7 @@ export function createWireframesService(options: Options) {
       const persisted=dto(row).screens;
       if(result.projectName!==row.metadata?.projectName || !Array.isArray(result.screens) || result.screens.length!==5 || persisted.length!==5 || persisted.some((screen,index)=>!screen.imageDataUrl || screen.id!==result.screens[index]?.screenName))throw Error('STITCH_INCOMPLETE_FLOW');
       await save(row,{metadata:{...row.metadata,accountingStatus:'pending'}});
-      await strapi.service('api::plan-access.plan-access').consumeAiUsage(userId,project.documentId,1);
+      await strapi.service('api::plan-access.plan-access').consumeAiUsage(userId,project.documentId,1,WIREFRAME_CREATE_ROLES);
       await save(row,{status:'completed',activeKey:null,metadata:{...row.metadata,accountingStatus:'completed'}});
     } catch {
       // Provider or accounting failures may have committed remotely. Retain the claim for manual reconciliation; never replay.
@@ -93,7 +94,7 @@ export function createWireframesService(options: Options) {
       return {configured:configured(),versions:rows.filter((row:any)=>!isDeleted(row)).map(dto)};
     },
     async generate(userId:number,input:any):Promise<WireframeVersion> {
-      const project=await authorizeWireframeProject(strapi,userId,input?.projectId,true,authorize);
+      const project=await authorizeWireframeProject(strapi,userId,input?.projectId,input?.operation==='revision'?true:'create',authorize);
       const revision=input?.operation==='revision';
       const uuid=(value:any)=>typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
       if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!['projectId','confirmedExternalSend','requestId','operation','sourceVersionId'].includes(key)) || input.confirmedExternalSend !== true || !uuid(input.requestId) || (revision?(!uuid(input.sourceVersionId) || input.sourceVersionId===input.requestId):(input.operation!==undefined || input.sourceVersionId!==undefined))) throw new errors.ValidationError('Invalid wireframe request or missing external-send confirmation.');
@@ -146,7 +147,7 @@ export function createWireframesService(options: Options) {
         if(rows.some((row:any)=>!isSuperseded(row,rows) && ['generating','uncertain','partial'].includes(dto(row).status)))throw new errors.ApplicationError('A wireframe is pending or uncertain. Reconcile before generating again.');
         if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
         if(typeof project.aiWireframeBrief!=='string' || !project.aiWireframeBrief.trim() || project.aiWireframeBrief.length>30000)throw new errors.ValidationError('Save a nonempty wireframe brief (maximum 30000 characters) first.');
-        await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
+        await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId,WIREFRAME_CREATE_ROLES);
         const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary()}};
         const claimed=await strapi.db.transaction(async()=>{
           const current=await rowsFor(project);

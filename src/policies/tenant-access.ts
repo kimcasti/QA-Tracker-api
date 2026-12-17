@@ -2,6 +2,9 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError, createMembershipAccessError } from '../utils/access-errors';
 import { assertProjectWritable } from '../utils/project-archive';
+import { COLLABORATOR_ROLES } from '../utils/access';
+import { assertCollaboratorQuery } from '../utils/collaborator-query-guard';
+import { COLLABORATOR_REDACTION_STATE_KEY } from '../utils/collaborator-redaction';
 import {
   extractConnectedDocumentId,
   getUserMembershipAccessError,
@@ -69,6 +72,8 @@ type TenantPolicyContext = {
   query?: Record<string, unknown>;
   request: {
     method?: string;
+    // En una ruta real la consulta del cliente esta aqui (`policyContext.query` suele ser undefined).
+    query?: Record<string, unknown>;
     body?: {
       data?: Record<string, unknown>;
     };
@@ -141,6 +146,20 @@ export function createTenantAccessPolicy(
       throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Your organization role cannot perform this action.');
     }
 
+    // Los roles colaboradores solo pueden consultar relaciones de la lista permitida. Se revisa la
+    // consulta del cliente (en la copia del contexto y en la peticion real) antes de que la politica
+    // anada el alcance de organizacion.
+    const isCollaboratorIn = (organizationId?: string | null) => Boolean(organizationId) &&
+      memberships.some(membership => membership.organization?.documentId === organizationId &&
+        COLLABORATOR_ROLES.includes((membership.organizationRole?.code ?? '') as any));
+    const assertCollaboratorQueries = () => {
+      // `state` es el mismo objeto en la copia del contexto: el middleware lo lee tras `next()`.
+      if (policyContext.state) (policyContext.state as Record<string, unknown>)[COLLABORATOR_REDACTION_STATE_KEY] = true;
+      for (const query of [policyContext.query, policyContext.request.query]) {
+        assertCollaboratorQuery(strapi, config.contentTypeUid, query);
+      }
+    };
+
     const bodyData = policyContext.request.body?.data ?? {};
     const entityDocumentId = policyContext.params?.documentId ?? policyContext.params?.id;
     const isProjectScoped = PROJECT_SCOPED_CONTENT_TYPES.has(config.contentTypeUid);
@@ -160,6 +179,7 @@ export function createTenantAccessPolicy(
         : { project: { documentId: { $in: projectAccessScope.allowedProjectDocumentIds } } };
 
     if (!entityDocumentId && (policyContext.request.method || '').toUpperCase() === 'GET') {
+      if (roleOrganizationDocumentIds.some(isCollaboratorIn)) assertCollaboratorQueries();
       // En una ruta real esta asignacion no llega al controlador (Strapi pasa una copia del
       // contexto a la politica). El alcance de los listados lo aplica `findTenantScoped`.
       const currentQuery = policyContext.query ?? {};
@@ -254,6 +274,8 @@ export function createTenantAccessPolicy(
     if (destinationOrganizationId) {
       authorize(destinationOrganizationId, payloadProjectId ?? sourceProjectId);
     }
+
+    if (isCollaboratorIn(sourceOrganizationId ?? destinationOrganizationId)) assertCollaboratorQueries();
 
     // Solo lectura de proyectos archivados. Va después de autorizar, para no revelar a otra
     // organización que el proyecto existe, y mira el proyecto de origen y el de destino.

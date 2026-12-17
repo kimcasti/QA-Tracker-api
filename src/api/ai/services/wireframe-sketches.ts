@@ -4,6 +4,7 @@ import { authorizeWireframeProject } from './wireframe-scope';
 import { buildSketchSpecPrompt, normalizeSketchSpec, type SketchSpec } from './wireframe-sketch-spec';
 import { requestAiJson } from './ai';
 import tenantAccess from '../../../policies/tenant-access';
+import { WIREFRAME_CREATE_ROLES } from '../../../utils/access';
 
 // El JSON de bocetos es grande: una generación real tardó ~50 s, así que se amplía el límite por proveedor.
 export const SKETCH_AI_TIMEOUT_MS = 120_000;
@@ -70,7 +71,7 @@ export function createWireframeSketchesService(options: Options) {
         throw new errors.ValidationError('Solicitud de boceto no válida.');
       }
       const requestId: string = input.requestId;
-      const project = await authorizeWireframeProject(strapi, userId, input.projectId, true, authorize);
+      const project = await authorizeWireframeProject(strapi, userId, input.projectId, 'create', authorize);
       const tailKey = `${project.organization.documentId}:${project.documentId}`;
       const previous = tails.get(tailKey) || Promise.resolve();
       let release!: () => void;
@@ -90,7 +91,7 @@ export function createWireframeSketchesService(options: Options) {
           throw new errors.ValidationError('Guarda primero el brief de wireframe del proyecto.');
         }
         const planAccess = strapi.service('api::plan-access.plan-access');
-        await planAccess.authorizeAi(userId, project.documentId);
+        await planAccess.authorizeAi(userId, project.documentId, WIREFRAME_CREATE_ROLES);
         const raw = await requestJson(buildSketchSpecPrompt({ name: project.name, brief, applicationType: project.applicationType ?? undefined }));
         let spec: SketchSpec;
         try {
@@ -111,7 +112,7 @@ export function createWireframeSketchesService(options: Options) {
           if (version) return version;
           throw error;
         }
-        await planAccess.consumeAiUsage(userId, project.documentId, 1);
+        await planAccess.consumeAiUsage(userId, project.documentId, 1, WIREFRAME_CREATE_ROLES);
         return { id: requestId, createdAt: toIso(saved?.generatedAt) ?? generatedAt, spec };
       } finally {
         release();

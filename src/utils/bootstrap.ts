@@ -198,6 +198,44 @@ export async function bootstrapOrganizationRoles(
   }
 }
 
+const ORGANIZATION_PAGE_SIZE = 100;
+
+// Los roles solo se siembran al crear la organizacion: aqui se completan en las que ya existen.
+// Es idempotente (`bootstrapOrganizationRoles` no toca ni duplica roles existentes) y recorre todas
+// las organizaciones por paginas. Un fallo en una se registra y no impide arrancar.
+export async function bootstrapRolesForExistingOrganizations(strapi: Core.Strapi) {
+  const query = strapi.db.query('api::organization.organization');
+  let lastId = 0;
+  try {
+    for (;;) {
+      const page = await query.findMany({
+        select: ['id', 'documentId'],
+        where: { id: { $gt: lastId } },
+        orderBy: { id: 'asc' },
+        limit: ORGANIZATION_PAGE_SIZE,
+      });
+      if (!page.length) return;
+      const previousId = lastId;
+      for (const organization of page) {
+        lastId = Math.max(lastId, Number(organization.id));
+        try {
+          await bootstrapOrganizationRoles(strapi, organization.documentId);
+        } catch (error) {
+          strapi.log.error(
+            `[bootstrap] Could not seed roles for organization ${organization.documentId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+      // Nunca repetir la misma pagina si el cursor no avanza.
+      if (!(lastId > previousId)) return;
+    }
+  } catch (error) {
+    strapi.log.error(
+      `[bootstrap] Could not list organizations to seed roles: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 function getSeedUserConfiguration(prefix: 'INITIAL_USER' | 'SUPERADMIN') {
   const keys = [`${prefix}_EMAIL`, `${prefix}_USERNAME`, `${prefix}_PASSWORD`,
     ...(prefix === 'INITIAL_USER' ? ['INITIAL_USER_IS_SUPERADMIN'] : [])];

@@ -1,5 +1,5 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
@@ -121,7 +121,7 @@ async function resolveOrganizationDocumentId(userId: number, payload: TestPlanPa
 
 export default factories.createCoreController('api::test-plan.test-plan', () => ({
   async find(ctx) {
-    return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: READ_ROLES });
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: PROJECT_READ_ROLES });
   },
 
   async create(ctx) {
@@ -141,6 +141,17 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
     const sprintDocumentId = extractRelationDocumentId(payload.sprint);
     const isTestEvent = (payload.eventType || 'test') === 'test';
     const organizationDocumentId = await resolveOrganizationDocumentId(userId, payload);
+
+    // Un sprint de otro proyecto no puede colgarse de este evento.
+    if (isTestEvent && sprintDocumentId) {
+      const sprint = await strapi.documents('api::sprint.sprint').findOne({
+        documentId: sprintDocumentId,
+        populate: { project: true },
+      });
+      if (!sprint || sprint.project?.documentId !== projectDocumentId) {
+        throw new errors.ValidationError('Sprint must belong to the same project.');
+      }
+    }
 
     const created = await strapi.documents('api::test-plan.test-plan').create({
       data: {

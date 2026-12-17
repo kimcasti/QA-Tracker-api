@@ -9,6 +9,7 @@ import {
   bootstrapInitialUser,
   bootstrapSuperAdminUser,
   bootstrapOrganizationRoles,
+  bootstrapRolesForExistingOrganizations,
   disablePublicRegistration,
   linkInitialMembership,
   validateBootstrapUserConfiguration,
@@ -37,6 +38,7 @@ export default {
       await bootstrapOrganizationRoles(strapi, organization.documentId);
       await linkInitialMembership(strapi, organization.documentId, user.id);
     }
+    await bootstrapRolesForExistingOrganizations(strapi);
     await bootstrapSuperAdminUser(strapi);
     runnerTimer = setInterval(() => {
       if (sweeping) return;

@@ -2,7 +2,7 @@ import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
-import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { keepPresentKeys } from '../../../utils/partial-update';
 import { getEffectivePlan } from '../../../utils/subscription';
@@ -360,7 +360,7 @@ export function createProjectController(input: CreateProjectControllerInput) {
 
   return {
     async find(this: any, ctx) {
-      return findTenantScoped(this, ctx, { contentTypeUid: 'api::project.project', allowedRoles: READ_ROLES, strapi: input.strapi });
+      return findTenantScoped(this, ctx, { contentTypeUid: 'api::project.project', allowedRoles: PROJECT_READ_ROLES, strapi: input.strapi });
     },
 
     async create(ctx) {

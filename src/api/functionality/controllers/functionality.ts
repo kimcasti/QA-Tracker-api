@@ -1,5 +1,5 @@
 import { assertFunctionalityEmpty } from '../../../utils/functionality-delete-guard';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
@@ -253,7 +253,7 @@ export function createFunctionalityController(input: CreateFunctionalityControll
 
   return {
   async find(this: any, ctx) {
-    return findTenantScoped(this, ctx, { contentTypeUid: 'api::functionality.functionality', allowedRoles: READ_ROLES, strapi: input.strapi });
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::functionality.functionality', allowedRoles: PROJECT_READ_ROLES, strapi: input.strapi });
   },
 
   async delete(this: any, ctx) {

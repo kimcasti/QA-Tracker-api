@@ -1,4 +1,4 @@
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -336,7 +336,7 @@ export function createTestCaseController(input: CreateTestCaseControllerInput) {
 
   async find(this: any, ctx) {
     const scopedQuery = await buildTenantScopedQuery(this, ctx, {
-      contentTypeUid: 'api::test-case.test-case', allowedRoles: READ_ROLES, strapi: input.strapi });
+      contentTypeUid: 'api::test-case.test-case', allowedRoles: PROJECT_READ_ROLES, strapi: input.strapi });
     const query = {
       ...scopedQuery,
       // Avoid populating full project records here because large text/blob-like

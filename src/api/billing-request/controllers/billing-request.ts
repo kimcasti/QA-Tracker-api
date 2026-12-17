@@ -2,6 +2,8 @@ import { errors } from '@strapi/utils';
 import { createSubscriptionEvent } from '../../../utils/subscription-events';
 import { getExchangeRate, getGrowthPricing } from '../../../utils/exchange-rate';
 import { getUserMemberships } from '../../../utils/tenant';
+import { COLLABORATOR_ROLES } from '../../../utils/access';
+import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 
 function normalizeText(value: unknown) {
   const normalized = String(value || '').trim();
@@ -35,6 +37,11 @@ export default {
 
     if (!organizationDocumentId) {
       throw new errors.ForbiddenError('An active organization membership is required.');
+    }
+
+    // Solicitar un cambio de plan no es para los roles colaboradores.
+    if (COLLABORATOR_ROLES.includes((activeMembership.organizationRole?.code || '') as any)) {
+      throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Your organization role cannot perform this action.');
     }
 
     const requestedPlan = String(ctx.request.body?.data?.requestedPlan || '').trim();

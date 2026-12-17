@@ -11,6 +11,7 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
     'strapi::logger',
     'strapi::errors',
     'global::request-context',
+    'global::collaborator-redaction',
     'strapi::security',
     {
       name: 'strapi::cors',

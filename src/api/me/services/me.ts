@@ -1,6 +1,7 @@
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
-import { ADMIN_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, COLLABORATOR_ROLES } from '../../../utils/access';
+import { redactCommercialData } from '../../../utils/collaborator-redaction';
 import { getExchangeRateNoWait, getGrowthPricing } from '../../../utils/exchange-rate';
 import {
   GROWTH_PLAN_PRICE_MONTHLY_COP,
@@ -21,6 +22,21 @@ import {
   getUserMemberships,
   getUserProjectAccessScope,
 } from '../../../utils/tenant';
+
+// La asignacion de proyectos solo limita las organizaciones donde el rol la exige; en las demas
+// (otro rol del mismo usuario) se ven todos los proyectos, igual que en `tenant-access`.
+export function filterVisibleProjects<T extends { documentId: string; organization?: { documentId?: string } | null }>(
+  projects: T[],
+  scope: Awaited<ReturnType<typeof getUserProjectAccessScope>>,
+) {
+  if (!scope.hasProjectRestrictions) return projects;
+  return projects.filter(project => {
+    const organizationId = project.organization?.documentId || '';
+    const restricted = scope.restrictedOrganizationDocumentIds.includes(organizationId) &&
+      !scope.unrestrictedOrganizationDocumentIds.includes(organizationId);
+    return !restricted || scope.allowedProjectDocumentIds.includes(project.documentId);
+  });
+}
 
 export default () => ({
   async organizationUsage(userId: number) {
@@ -50,11 +66,7 @@ export default () => ({
           sort: ['name:asc'],
         })
       : [];
-    const visibleProjects = projectAccessScope.hasProjectRestrictions
-      ? projects.filter(project =>
-          projectAccessScope.allowedProjectDocumentIds.includes(project.documentId),
-        )
-      : projects;
+    const visibleProjects = filterVisibleProjects(projects, projectAccessScope);
 
     return {
       projects: visibleProjects.map(project => ({
@@ -91,11 +103,13 @@ export default () => ({
           sort: ['name:asc'],
         })
       : [];
-    const visibleProjects = projectAccessScope.hasProjectRestrictions
-      ? projects.filter(project =>
-          projectAccessScope.allowedProjectDocumentIds.includes(project.documentId),
-        )
-      : projects;
+    // Los datos comerciales se quitan por organizacion: quien es viewer en A y developer en B
+    // conserva los de A.
+    const collaboratorOrganizationIds = new Set(memberships
+      .filter(membership => COLLABORATOR_ROLES.includes((membership.organizationRole?.code || '') as any))
+      .map(membership => membership.organization?.documentId));
+    const visibleProjects = filterVisibleProjects(projects, projectAccessScope).map(project =>
+      collaboratorOrganizationIds.has(project.organization?.documentId) ? redactCommercialData(project) : project);
 
     const user = await strapi.db.query('plugin::users-permissions.user').findOne({
       where: { id: userId },
@@ -138,7 +152,9 @@ export default () => ({
       },
       memberships: memberships.map((membership) => ({
         documentId: membership.documentId,
-        organization: membership.organization,
+        organization: collaboratorOrganizationIds.has(membership.organization?.documentId)
+          ? redactCommercialData(membership.organization)
+          : membership.organization,
         role: membership.organizationRole,
       })),
       projects: visibleProjects,
@@ -179,7 +195,7 @@ export default () => ({
           planExpiresAt: activeOrganization?.planExpiresAt || null,
           gracePeriodEndsAt: activeOrganization?.gracePeriodEndsAt || null,
           planUpdatedAt: activeOrganization?.planUpdatedAt || null,
-          billingNotes: activeOrganization?.billingNotes || null,
+          billingNotes: COLLABORATOR_ROLES.includes(activeRoleCode as any) ? null : activeOrganization?.billingNotes || null,
           inGracePeriod: isInGracePeriod(activeOrganization),
           downgradedToStarter: shouldDowngradeToStarter(activeOrganization),
         },

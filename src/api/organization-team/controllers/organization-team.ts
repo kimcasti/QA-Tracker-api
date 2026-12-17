@@ -6,7 +6,7 @@ import {
   trackInvitationSend,
 } from '../../../utils/invitation-email-errors';
 import { createInvitationSecret, verifyInvitationProof, rotateInvitationSecretAndSend } from '../../../utils/invitation-tokens';
-import { ADMIN_ROLES, OWNER_ROLES } from '../../../utils/access';
+import { ACCESS_ROLE_CODES, ADMIN_ROLES, COLLABORATOR_ROLES, OWNER_ROLES } from '../../../utils/access';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
 import {
   getInvitationEmailHealth,
@@ -20,7 +20,7 @@ import {
 } from '../../../utils/organization-membership-admin';
 import { getUserMemberships } from '../../../utils/tenant';
 
-const TEAM_ROLE_CODES = ['owner', 'qa-lead', 'qa-engineer', 'manager', 'viewer'] as const;
+const TEAM_ROLE_CODES = ACCESS_ROLE_CODES;
 const PENDING_INVITATION_STATUSES = ['pending', 'expired', 'cancelled'] as const;
 
 type TeamRoleCode = (typeof TEAM_ROLE_CODES)[number];
@@ -1006,6 +1006,12 @@ export default {
 
     if (!userId) {
       throw new errors.UnauthorizedError('Authentication is required.');
+    }
+
+    // El equipo expone correos e invitaciones: no es para los roles colaboradores.
+    const { currentRoleCode } = await getActiveTeamContext(userId);
+    if (COLLABORATOR_ROLES.includes(currentRoleCode as any)) {
+      throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Your organization role cannot perform this action.');
     }
 
     ctx.body = await buildTeamPayload(userId);

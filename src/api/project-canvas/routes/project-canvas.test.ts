@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import tenantAccess from '../../../policies/tenant-access';
-import { EXPOSED_ACTIONS, MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { EXPOSED_ACTIONS, MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { createCanvasController } from '../controllers/project-canvas';
 
 async function routes() {
@@ -20,7 +20,7 @@ test('Canvas exposes only authenticated project GET/PUT with target-project tena
   ]);
   for(const route of definitions){
     assert.notEqual(route.config.auth,false);
-    assert.deepEqual(route.config.policies,[{name:'global::tenant-access',config:{contentTypeUid:'api::project.project',allowedRoles:route.method==='GET'?READ_ROLES:MANAGE_ROLES}}]);
+    assert.deepEqual(route.config.policies,[{name:'global::tenant-access',config:{contentTypeUid:'api::project.project',allowedRoles:route.method==='GET'?PROJECT_READ_ROLES:MANAGE_ROLES}}]);
     assert.ok((EXPOSED_ACTIONS as readonly string[]).includes(`api::project-canvas.${route.handler}`));
   }
   assert.deepEqual(readdirSync(resolve('src/api/project-canvas/routes')).filter(name=>!name.endsWith('.test.ts')),['project-canvas.ts']);

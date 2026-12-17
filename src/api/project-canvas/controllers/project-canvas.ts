@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { normalizeCanvasState } from '../services/canvas-state';
 
 export const CANVAS_UID = 'api::project-canvas.project-canvas';
@@ -93,7 +93,7 @@ export function createCanvasController({ strapi, authorize = tenantAccess }: { s
     },
     async find(ctx) {
       await authorize({ ...ctx, request: { method: 'GET', body: { data: {} } } },
-        { contentTypeUid: 'api::project.project', allowedRoles: READ_ROLES }, { strapi });
+        { contentTypeUid: 'api::project.project', allowedRoles: PROJECT_READ_ROLES }, { strapi });
       const projectDocumentId = targetId(ctx);
       const project = await strapi.documents('api::project.project').findOne({ documentId: projectDocumentId, populate: { organization: true } });
       if (!project?.organization?.id) throw new errors.NotFoundError('Project not found.');

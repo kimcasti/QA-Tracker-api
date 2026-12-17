@@ -12,7 +12,7 @@ import {
 import { assertOrganizationReportAvailable } from '../../../utils/plan-enforcement';
 import { recomputeOrganizationUsageSnapshot } from '../../../utils/organization-usage';
 import { getUserMemberships } from '../../../utils/tenant';
-import { MANAGE_ROLES } from '../../../utils/access';
+import { COLLABORATOR_ROLES, MANAGE_ROLES } from '../../../utils/access';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
 import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 
@@ -87,17 +87,30 @@ async function resolveProjectAccess(userId: number, projectIdentifier: string) {
   };
 }
 
-async function getProjectOrganizationForUser(userId: number, projectIdentifier: string) {
-  return (await resolveProjectAccess(userId, projectIdentifier)).organization;
+// Los informes no son para los roles colaboradores (`excludedRoles`).
+async function getProjectOrganizationForUser(userId: number, projectIdentifier: string, excludedRoles: readonly string[] = []) {
+  const { organization, roleCode } = await resolveProjectAccess(userId, projectIdentifier);
+  if (excludedRoles.includes(roleCode)) {
+    throw createAccessError(
+      ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED,
+      'Your organization role cannot perform this action.',
+    );
+  }
+  return organization;
 }
 
 // AI and exports are actions, not reads: a Viewer (read-only) role cannot use them.
 // Resolves the project and its organization first, so the role is the one the user has
 // in that organization, and runs before any plan check.
-async function getProjectOrganizationForManager(userId: number, projectIdentifier: string, writes = false) {
+async function getProjectOrganizationForManager(
+  userId: number,
+  projectIdentifier: string,
+  writes = false,
+  allowedRoles: readonly string[] = MANAGE_ROLES,
+) {
   const { organization, roleCode, project } = await resolveProjectAccess(userId, projectIdentifier);
 
-  if (!MANAGE_ROLES.includes(roleCode as any)) {
+  if (!allowedRoles.includes(roleCode)) {
     throw createAccessError(
       ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED,
       'Your organization role cannot perform this action.',
@@ -111,8 +124,8 @@ async function getProjectOrganizationForManager(userId: number, projectIdentifie
 }
 
 export default {
-  async authorizeAi(userId: number, projectIdentifier: string) {
-    const organization = await getProjectOrganizationForManager(userId, projectIdentifier, true);
+  async authorizeAi(userId: number, projectIdentifier: string, allowedRoles: readonly string[] = MANAGE_ROLES) {
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier, true, allowedRoles);
     const effectivePlan = getEffectivePlan(organization);
     const aiUsageStatus = getAIUsageStatus(organization);
 
@@ -202,7 +215,7 @@ export default {
   },
 
   async authorizeReport(userId: number, projectIdentifier: string, report: PlanReportKey) {
-    const organization = await getProjectOrganizationForUser(userId, projectIdentifier);
+    const organization = await getProjectOrganizationForUser(userId, projectIdentifier, COLLABORATOR_ROLES);
     const plan = getEffectivePlan(organization);
 
     const reportLabelMap: Record<PlanReportKey, string> = {
@@ -225,8 +238,8 @@ export default {
     };
   },
 
-  async consumeAiUsage(userId: number, projectIdentifier: string, amount = 1) {
-    const organization = await getProjectOrganizationForManager(userId, projectIdentifier);
+  async consumeAiUsage(userId: number, projectIdentifier: string, amount = 1, allowedRoles: readonly string[] = MANAGE_ROLES) {
+    const organization = await getProjectOrganizationForManager(userId, projectIdentifier, false, allowedRoles);
     const nextUsage = incrementAIUsage(organization, amount);
 
     if (!organization?.documentId) {

@@ -1,5 +1,5 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
@@ -76,7 +76,7 @@ async function resolveOrganizationDocumentId(userId: number, payload: ProjectMod
 
 export default factories.createCoreController('api::project-module.project-module', () => ({
   async find(ctx) {
-    return findTenantScoped(this, ctx, { contentTypeUid: 'api::project-module.project-module', allowedRoles: READ_ROLES });
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::project-module.project-module', allowedRoles: PROJECT_READ_ROLES });
   },
 
   async create(ctx) {

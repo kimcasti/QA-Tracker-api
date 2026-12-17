@@ -1,4 +1,4 @@
-export const ACCESS_ROLE_CODES = ['owner', 'qa-lead', 'qa-engineer', 'manager', 'viewer'] as const;
+export const ACCESS_ROLE_CODES = ['owner', 'qa-lead', 'qa-engineer', 'manager', 'viewer', 'developer', 'designer'] as const;
 
 export type AccessRoleCode = (typeof ACCESS_ROLE_CODES)[number];
 
@@ -7,6 +7,13 @@ export const MANAGE_ROLES: AccessRoleCode[] = ['owner', 'qa-lead', 'qa-engineer'
 export const ENGINEERING_ROLES: AccessRoleCode[] = ['owner', 'qa-lead', 'qa-engineer'];
 export const OWNER_ROLES: AccessRoleCode[] = ['owner'];
 export const ADMIN_ROLES: AccessRoleCode[] = ['owner', 'qa-lead'];
+
+// Roles colaboradores: acceso automatico a todos los proyectos de su organizacion y permisos
+// minimos. No forman parte de las listas anteriores; solo se usan en los endpoints indicados.
+export const COLLABORATOR_ROLES: AccessRoleCode[] = ['developer', 'designer'];
+export const PROJECT_READ_ROLES: AccessRoleCode[] = [...READ_ROLES, ...COLLABORATOR_ROLES];
+export const EVENT_CREATE_ROLES: AccessRoleCode[] = [...MANAGE_ROLES, ...COLLABORATOR_ROLES];
+export const WIREFRAME_CREATE_ROLES: AccessRoleCode[] = [...MANAGE_ROLES, 'designer'];
 
 export const ACCESS_ROLE_SEEDS: Array<{
   code: AccessRoleCode;
@@ -37,6 +44,16 @@ export const ACCESS_ROLE_SEEDS: Array<{
     code: 'viewer',
     name: 'Viewer',
     description: 'Read-only access inside the organization workspace.',
+  },
+  {
+    code: 'developer',
+    name: 'Developer',
+    description: 'Read access to every project plus scheduling of calendar events.',
+  },
+  {
+    code: 'designer',
+    name: 'Designer',
+    description: 'Read access to every project plus scheduling of calendar events and wireframe generation.',
   },
 ];
 

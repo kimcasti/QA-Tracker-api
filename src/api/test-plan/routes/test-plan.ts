@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { EVENT_CREATE_ROLES, MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 
 export default factories.createCoreRouter('api::test-plan.test-plan' as any, {
   config: {
@@ -7,7 +7,7 @@ export default factories.createCoreRouter('api::test-plan.test-plan' as any, {
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: READ_ROLES },
+          config: { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: PROJECT_READ_ROLES },
         },
       ],
     },
@@ -15,7 +15,7 @@ export default factories.createCoreRouter('api::test-plan.test-plan' as any, {
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: READ_ROLES },
+          config: { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: PROJECT_READ_ROLES },
         },
       ],
     },
@@ -23,7 +23,7 @@ export default factories.createCoreRouter('api::test-plan.test-plan' as any, {
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: MANAGE_ROLES },
+          config: { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: EVENT_CREATE_ROLES },
         },
       ],
     },
