@@ -48,15 +48,15 @@ for (const role of ['developer', 'designer']) {
 
   test(`${role} con projectId ve a quien tiene acceso y no a managers o viewers sin asignación`, async () => {
     setup(callerId);
-    const list = await (directoryService() as any).members(callerId, 'pA');
+    const list = await (directoryService() as any).members(callerId, undefined, 'pA');
     assert.deepEqual(names(list), ['asignado', 'dev10', 'disenia', 'owner1']);
     assert.ok(list.every((member: any) => !member.isExternal && member.email === undefined));
   });
 
   test(`${role} con el proyecto de otra organización o inexistente es rechazado`, async () => {
     setup(callerId);
-    await assert.rejects((directoryService() as any).members(callerId, 'pX'), /Cross-organization/);
-    await assert.rejects((directoryService() as any).members(callerId, 'nope'), /not found/i);
+    await assert.rejects((directoryService() as any).members(callerId, undefined, 'pX'), /Cross-organization/);
+    await assert.rejects((directoryService() as any).members(callerId, undefined, 'nope'), /not found/i);
   });
 
   test(`${role} sin projectId recibe todo el directorio de la organización, sin correos`, async () => {
@@ -82,7 +82,7 @@ test('quien no es colaborador (manager) conserva correos y nombres como hasta ah
   const all = await (directoryService() as any).members(2);
   assert.equal(all.find((item: any) => item.id === '5').fullName, 'disenia@example.test');
   assert.equal(all.find((item: any) => item.id === '1').email, 'owner@example.test');
-  const scoped = await (directoryService() as any).members(2, 'pA');
+  const scoped = await (directoryService() as any).members(2, undefined, 'pA');
   assert.deepEqual(names(scoped), ['asignado', 'dev10', 'disenia@example.test', 'owner1']);
 });
 
@@ -91,8 +91,8 @@ test('el controlador pasa projectId y rechaza un valor que no es texto', async (
   (globalThis as any).strapi = { service: () => ({ members: async (...args: unknown[]) => { received = args; return []; } }) };
   const ctx: any = { state: { user: { id: 3 } }, query: { projectId: 'pA' } };
   await (controller as any).members(ctx);
-  assert.deepEqual(received, [3, 'pA']);
+  assert.deepEqual(received, [3, undefined, 'pA']);
   await (controller as any).members({ state: { user: { id: 3 } }, query: {} });
-  assert.deepEqual(received, [3, undefined]);
+  assert.deepEqual(received, [3, undefined, undefined]);
   await assert.rejects((controller as any).members({ state: { user: { id: 3 } }, query: { projectId: ['a'] } }), /projectId/);
 });

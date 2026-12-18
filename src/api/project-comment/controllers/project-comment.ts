@@ -126,10 +126,14 @@ export default factories.createCoreController('api::project-comment.project-comm
       throw new errors.ValidationError('Comment content is required.');
     }
 
+    // editedAt is server-owned: it is set only when the normalized content really changes.
+    const nextContent = typeof payload.content === 'string' ? payload.content.trim() : null;
+    const contentChanged = nextContent !== null && nextContent !== String(existing.content ?? '');
     const updated = await strapi.documents('api::project-comment.project-comment' as any).update({
       documentId,
       data: {
-        ...(typeof payload.content === 'string' ? { content: payload.content.trim() } : {}),
+        ...(nextContent !== null ? { content: nextContent } : {}),
+        ...(contentChanged ? { editedAt: new Date().toISOString() } : {}),
         ...(typeof payload.isPinned === 'boolean' ? { isPinned: payload.isPinned } : {}),
       },
       populate: { author: { fields: ['username', 'email'] }, project: { fields: ['documentId'] } },

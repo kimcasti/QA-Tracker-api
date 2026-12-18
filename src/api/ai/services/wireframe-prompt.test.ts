@@ -80,3 +80,31 @@ test('brief and direct generation share concrete domain-adapted UX and lo-fi sta
  assert.match(direct,/Login.*Menú principal.*Listado.*Formulario.*Revisión\/envío/);
  assert.match(direct,/descarga solo si/);
 });
+
+test('el prompt de Stitch es idéntico sin librería y con librería añade el bloque tras FLOW_UX', async () => {
+  const module = await import('./wireframe-prompt');
+  const brief = 'Brief guardado';
+  const plain = module.buildStitchFlowPrompt(brief);
+  assert.equal(module.buildStitchFlowPrompt(brief, null), plain);
+  assert.equal(module.buildStitchFlowPrompt(brief, undefined), plain);
+  assert.doesNotMatch(plain, /SISTEMA DE DISEÑO DE REFERENCIA/);
+  const withLibrary = module.buildStitchFlowPrompt(brief, { library: 'antd', version: '5.x', customLibrary: null });
+  const block = withLibrary.slice(withLibrary.indexOf('SISTEMA DE DISEÑO DE REFERENCIA'), withLibrary.indexOf('Treat the following'));
+  assert.ok(block.length > 0);
+  assert.equal(withLibrary, plain.replace('Treat the following', `${block}Treat the following`));
+  assert.ok(withLibrary.indexOf(module.FLOW_UX) < withLibrary.indexOf('SISTEMA DE DISEÑO DE REFERENCIA'));
+  assert.ok(withLibrary.endsWith(`:\n${brief}`));
+});
+
+
+test('brief prompt: con librería del proyecto la incluye; sin librería queda idéntico', async () => {
+  const module = await import('./wireframe-prompt');
+  const input = { name: 'Reserva', coreRequirements: ['Buscar'] };
+  const base = module.buildWireframeBriefPrompt(input, 'Análisis');
+  assert.equal(module.buildWireframeBriefPrompt(input, 'Análisis', null), base);
+  assert.equal(module.buildWireframeBriefPrompt(input, 'Análisis', undefined), base);
+  const withDs = module.buildWireframeBriefPrompt(input, 'Análisis', { library: 'antd', version: '5.x', customLibrary: null });
+  assert.match(withDs, /SISTEMA DE DISEÑO DE REFERENCIA[\s\S]*"Ant Design"[\s\S]*"5\.x"[\s\S]*ANÁLISIS DE APOYO/);
+  assert.match(withDs, /nombra esta librería de diseño/);
+  assert.notEqual(withDs, base);
+});

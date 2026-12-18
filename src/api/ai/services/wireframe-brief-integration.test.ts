@@ -81,3 +81,29 @@ test('project analysis prompt includes the application type line and rule',async
   assert.match(prompts[1],/Tipo de aplicación: No definido\n/);
   assert.match(prompts[0],/Ten en cuenta el tipo de aplicación al valorar riesgos/);
 });
+
+
+
+test('brief service añade la librería guardada en el proyecto y sin ella el prompt no la menciona',async t=>{
+  const keys=['GEMINI_API_KEY','VITE_GEMINI_API_KEY','GROQ_API_KEY','VITE_GROQ_API_KEY'];
+  const old=keys.map(k=>process.env[k]);keys.forEach(k=>delete process.env[k]);process.env.GROQ_API_KEY='synthetic';
+  t.after(()=>keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];}));
+  const project:any={documentId:'project1',name:'Biblioteca',coreRequirements:['Buscar libro'],organization:{documentId:'org1'},designSystem:{library:'mui',version:'6',customLibrary:null}};
+  (globalThis as any).strapi={
+    documents:(uid:string)=>({findMany:async()=>uid.includes('membership')?[{documentId:'m',isActive:true,organization:{documentId:'org1'},organizationRole:{code:'owner'}}]:[{workspaceProjectDocumentIds:['project1']}],findOne:async()=>project}),
+    db:{query:()=>({findOne:async()=>({email:'fixture@example.invalid'})})},
+    service:()=>({authorizeAi:async()=>{},consumeAiUsage:async()=>{}}),
+  };
+  const prompts:string[]=[];
+  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{prompts.push(JSON.parse(init.body).messages.map((m:any)=>m.content).join('\n'));return new Response(JSON.stringify({choices:[{message:{content:'brief'}}]}));});
+  const service=createAiService();
+  const input:any={projectId:'project1',input:{name:'x'}};
+  await service.generateProjectWireframeBrief(7,input);
+  assert.match(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA[\s\S]*Material UI/);
+  project.designSystem={library:'bootstrap'};
+  await service.generateProjectWireframeBrief(7,input);
+  assert.doesNotMatch(prompts[1],/SISTEMA DE DISEÑO DE REFERENCIA/);
+  delete project.designSystem;
+  await service.generateProjectWireframeBrief(7,input);
+  assert.equal(prompts[2],prompts[1]);
+});

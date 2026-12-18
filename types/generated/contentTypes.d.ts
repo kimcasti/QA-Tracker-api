@@ -1819,6 +1819,7 @@ export interface ApiProjectCommentProjectComment
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    editedAt: Schema.Attribute.DateTime;
     isPinned: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
@@ -2752,12 +2753,14 @@ export interface ApiTestPlanTestPlan extends Struct.CollectionTypeSchema {
     draftAndPublish: false;
   };
   attributes: {
+    attendeeIds: Schema.Attribute.JSON;
     attendees: Schema.Attribute.Text;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     date: Schema.Attribute.Date & Schema.Attribute.Required;
     description: Schema.Attribute.Text;
+    endTime: Schema.Attribute.String;
     eventType: Schema.Attribute.Enumeration<
       ['test', 'client_meeting', 'demo', 'onboarding', 'follow_up', 'reminder']
     > &
@@ -2776,6 +2779,7 @@ export interface ApiTestPlanTestPlan extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.Required;
     owner: Schema.Attribute.String;
+    ownerId: Schema.Attribute.String;
     priority: Schema.Attribute.Enumeration<
       ['critical', 'high', 'medium', 'low']
     > &
@@ -2799,6 +2803,7 @@ export interface ApiTestPlanTestPlan extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.DefaultTo<'regression'>;
     time: Schema.Attribute.String;
+    timezone: Schema.Attribute.String;
     title: Schema.Attribute.String & Schema.Attribute.Required;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &

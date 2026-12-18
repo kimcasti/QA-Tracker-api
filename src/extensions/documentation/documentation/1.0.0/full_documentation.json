@@ -14,7 +14,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "x-generation-date": "2026-12-14T23:44:44.274Z"
+    "x-generation-date": "2026-12-18T16:06:42.551Z"
   },
   "x-strapi-config": {
     "plugins": [
@@ -4622,6 +4622,87 @@
             }
           }
         }
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Observation"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "",
+            "deprecated": false,
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "operationId": "delete/observations/{id}"
       }
     },
     "/personal-notes": {
@@ -5553,87 +5634,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "integer",
-                  "format": "int64"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Project"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "",
-            "deprecated": false,
-            "required": true,
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "operationId": "delete/projects/{id}"
       }
     },
     "/project-comments": {
@@ -16092,6 +16092,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -16105,6 +16106,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -16639,6 +16647,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -18275,6 +18293,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -20033,6 +20058,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -20652,6 +20681,9 @@
               "limitValue": {
                 "type": "integer"
               },
+              "priceMonthlyCop": {
+                "type": "integer"
+              },
               "priceMonthlyUsd": {
                 "type": "number",
                 "format": "float"
@@ -20781,6 +20813,9 @@
             "type": "integer"
           },
           "limitValue": {
+            "type": "integer"
+          },
+          "priceMonthlyCop": {
             "type": "integer"
           },
           "priceMonthlyUsd": {
@@ -22127,6 +22162,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -22140,6 +22176,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -22674,6 +22717,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -24310,6 +24363,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -26068,6 +26128,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -26657,6 +26721,9 @@
                   "type": "integer"
                 },
                 "limitValue": {
+                  "type": "integer"
+                },
+                "priceMonthlyCop": {
                   "type": "integer"
                 },
                 "priceMonthlyUsd": {
@@ -28443,6 +28510,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -28456,6 +28524,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -28990,6 +29065,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -30626,6 +30711,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -32383,6 +32475,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -34520,6 +34616,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -34533,6 +34630,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -35067,6 +35171,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -36703,6 +36817,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -38460,6 +38581,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -40603,6 +40728,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -40616,6 +40742,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -41150,6 +41283,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -42786,6 +42929,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -44543,6 +44693,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -46624,6 +46778,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -46637,6 +46792,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -47171,6 +47333,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -48807,6 +48979,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -50564,6 +50743,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -52770,6 +52953,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -52783,6 +52967,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -53317,6 +53508,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -54953,6 +55154,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -56710,6 +56918,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -59472,6 +59684,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -59485,6 +59698,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -60019,6 +60239,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -61655,6 +61885,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -63413,6 +63650,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -65017,6 +65258,7 @@
                 "type": "string",
                 "format": "date"
               },
+              "environments": {},
               "contractNumber": {
                 "type": "string"
               },
@@ -65030,6 +65272,13 @@
                 "type": "integer"
               },
               "proposalOwner": {
+                "type": "string"
+              },
+              "archivedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "archivedByName": {
                 "type": "string"
               },
               "organization": {
@@ -65682,6 +65931,16 @@
                         "owner": {
                           "type": "string"
                         },
+                        "endTime": {
+                          "type": "string"
+                        },
+                        "timezone": {
+                          "type": "string"
+                        },
+                        "ownerId": {
+                          "type": "string"
+                        },
+                        "attendeeIds": {},
                         "organization": {
                           "type": "object",
                           "properties": {
@@ -66427,6 +66686,13 @@
                                     "type": "string"
                                   },
                                   "evidenceImage": {
+                                    "type": "string"
+                                  },
+                                  "executedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "executedByName": {
                                     "type": "string"
                                   },
                                   "bugTitle": {
@@ -69646,6 +69912,10 @@
                     },
                     "content": {
                       "type": "string"
+                    },
+                    "editedAt": {
+                      "type": "string",
+                      "format": "date-time"
                     },
                     "isPinned": {
                       "type": "boolean"
@@ -71713,6 +71983,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -71726,6 +71997,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -72260,6 +72538,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -73896,6 +74184,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -75654,6 +75949,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -76417,6 +76716,7 @@
                 "type": "string",
                 "format": "date"
               },
+              "environments": {},
               "contractNumber": {
                 "type": "string"
               },
@@ -76430,6 +76730,13 @@
                 "type": "integer"
               },
               "proposalOwner": {
+                "type": "string"
+              },
+              "archivedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "archivedByName": {
                 "type": "string"
               },
               "organization": {
@@ -76795,6 +77102,7 @@
             "type": "string",
             "format": "date"
           },
+          "environments": {},
           "contractNumber": {
             "type": "string"
           },
@@ -76808,6 +77116,13 @@
             "type": "integer"
           },
           "proposalOwner": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "archivedByName": {
             "type": "string"
           },
           "organization": {
@@ -78133,6 +78448,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -78146,6 +78462,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -78680,6 +79003,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -80316,6 +80649,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -82074,6 +82414,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -83124,6 +83468,7 @@
                 "type": "string",
                 "format": "date"
               },
+              "environments": {},
               "contractNumber": {
                 "type": "string"
               },
@@ -83137,6 +83482,13 @@
                 "type": "integer"
               },
               "proposalOwner": {
+                "type": "string"
+              },
+              "archivedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "archivedByName": {
                 "type": "string"
               },
               "organization": {
@@ -84466,6 +84818,16 @@
                         "owner": {
                           "type": "string"
                         },
+                        "endTime": {
+                          "type": "string"
+                        },
+                        "timezone": {
+                          "type": "string"
+                        },
+                        "ownerId": {
+                          "type": "string"
+                        },
+                        "attendeeIds": {},
                         "organization": {
                           "type": "object",
                           "properties": {
@@ -85211,6 +85573,13 @@
                                     "type": "string"
                                   },
                                   "evidenceImage": {
+                                    "type": "string"
+                                  },
+                                  "executedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "executedByName": {
                                     "type": "string"
                                   },
                                   "bugTitle": {
@@ -88431,6 +88800,10 @@
                     "content": {
                       "type": "string"
                     },
+                    "editedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
                     "isPinned": {
                       "type": "boolean"
                     },
@@ -88982,6 +89355,10 @@
               "content": {
                 "type": "string"
               },
+              "editedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
               "isPinned": {
                 "type": "boolean"
               },
@@ -89098,6 +89475,10 @@
           },
           "content": {
             "type": "string"
+          },
+          "editedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "isPinned": {
             "type": "boolean"
@@ -90425,6 +90806,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -90438,6 +90820,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -90972,6 +91361,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -92608,6 +93007,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -94366,6 +94772,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -94930,6 +95340,618 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ProjectComment"
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      },
+      "ProjectEnvironmentAccountRequest": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "required": [
+              "projectDocumentId",
+              "environmentId",
+              "role",
+              "username"
+            ],
+            "type": "object",
+            "properties": {
+              "projectDocumentId": {
+                "type": "string"
+              },
+              "environmentId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              },
+              "position": {
+                "type": "integer"
+              },
+              "encryptedPassword": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localizations": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "example": "string or id"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ProjectEnvironmentAccount": {
+        "type": "object",
+        "required": [
+          "projectDocumentId",
+          "environmentId",
+          "role",
+          "username"
+        ],
+        "properties": {
+          "id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "projectDocumentId": {
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "encryptedPassword": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "documentId": {
+                "type": "string"
+              },
+              "firstname": {
+                "type": "string"
+              },
+              "lastname": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "resetPasswordToken": {
+                "type": "string"
+              },
+              "registrationToken": {
+                "type": "string"
+              },
+              "isActive": {
+                "type": "boolean"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "documentId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "users": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ]
+                          },
+                          "documentId": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ]
+                          },
+                          "documentId": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "actionParameters": {},
+                          "subject": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "conditions": {},
+                          "role": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "oneOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "documentId": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "publishedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "createdBy": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "oneOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "documentId": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "updatedBy": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "oneOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "documentId": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "localizations": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "oneOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "documentId": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "publishedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ]
+                        },
+                        "documentId": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "updatedBy": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ]
+                        },
+                        "documentId": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "localizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ]
+                          },
+                          "documentId": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "blocked": {
+                "type": "boolean"
+              },
+              "preferedLanguage": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "publishedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "createdBy": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "documentId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "updatedBy": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "documentId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localizations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "documentId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "updatedBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "documentId": {
+                "type": "string"
+              }
+            }
+          },
+          "locale": {
+            "type": "string"
+          },
+          "localizations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "projectDocumentId": {
+                  "type": "string"
+                },
+                "environmentId": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "username": {
+                  "type": "string"
+                },
+                "position": {
+                  "type": "integer"
+                },
+                "encryptedPassword": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "publishedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "createdBy": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "documentId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "updatedBy": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "documentId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "localizations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      },
+                      "documentId": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ProjectEnvironmentAccountResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectEnvironmentAccount"
           },
           "meta": {
             "type": "object"
@@ -96412,6 +97434,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -96425,6 +97448,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -96959,6 +97989,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -98595,6 +99635,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -100352,6 +101399,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -102409,6 +103460,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -102422,6 +103474,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -102956,6 +104015,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -104592,6 +105661,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -106349,6 +107425,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -108475,6 +109555,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -108488,6 +109569,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -109022,6 +110110,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -110658,6 +111756,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -112415,6 +113520,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -114431,6 +115540,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -114444,6 +115554,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -114978,6 +116095,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -116614,6 +117741,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -118371,6 +119505,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -120471,6 +121609,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -120484,6 +121623,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -121018,6 +122164,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -122654,6 +123810,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -124411,6 +125574,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -126494,6 +127661,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -126507,6 +127675,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -127041,6 +128216,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -128677,6 +129862,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -130434,6 +131626,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -132637,6 +133833,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -132650,6 +133847,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -133184,6 +134388,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -134820,6 +136034,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -136577,6 +137798,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -138745,6 +139970,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -138758,6 +139984,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -139292,6 +140525,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -140928,6 +142171,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -142685,6 +143935,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -144911,6 +146165,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -144924,6 +146179,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -145458,6 +146720,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -147094,6 +148366,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -148851,6 +150130,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -151047,6 +152330,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -151060,6 +152344,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -151594,6 +152885,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -153230,6 +154531,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -154988,6 +156296,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -155689,6 +157001,16 @@
               "owner": {
                 "type": "string"
               },
+              "endTime": {
+                "type": "string"
+              },
+              "timezone": {
+                "type": "string"
+              },
+              "ownerId": {
+                "type": "string"
+              },
+              "attendeeIds": {},
               "organization": {
                 "oneOf": [
                   {
@@ -155862,6 +157184,16 @@
           "owner": {
             "type": "string"
           },
+          "endTime": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "attendeeIds": {},
           "organization": {
             "type": "object",
             "properties": {
@@ -157185,6 +158517,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -157198,6 +158531,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -157732,6 +159072,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -159368,6 +160718,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -161125,6 +162482,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"
@@ -163368,6 +164729,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -163381,6 +164743,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -163915,6 +165284,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -165551,6 +166930,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -167309,6 +168695,10 @@
                           "content": {
                             "type": "string"
                           },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "isPinned": {
                             "type": "boolean"
                           },
@@ -167971,6 +169361,13 @@
               "evidenceImage": {
                 "type": "string"
               },
+              "executedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "executedByName": {
+                "type": "string"
+              },
               "bugTitle": {
                 "type": "string"
               },
@@ -168148,6 +169545,13 @@
             "type": "string"
           },
           "evidenceImage": {
+            "type": "string"
+          },
+          "executedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "executedByName": {
             "type": "string"
           },
           "bugTitle": {
@@ -169491,6 +170895,7 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "environments": {},
                     "contractNumber": {
                       "type": "string"
                     },
@@ -169504,6 +170909,13 @@
                       "type": "integer"
                     },
                     "proposalOwner": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "archivedByName": {
                       "type": "string"
                     },
                     "organization": {
@@ -170038,6 +171450,16 @@
                                           "owner": {
                                             "type": "string"
                                           },
+                                          "endTime": {
+                                            "type": "string"
+                                          },
+                                          "timezone": {
+                                            "type": "string"
+                                          },
+                                          "ownerId": {
+                                            "type": "string"
+                                          },
+                                          "attendeeIds": {},
                                           "organization": {
                                             "type": "object",
                                             "properties": {
@@ -171674,6 +173096,13 @@
                                   "type": "string"
                                 },
                                 "evidenceImage": {
+                                  "type": "string"
+                                },
+                                "executedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "executedByName": {
                                   "type": "string"
                                 },
                                 "bugTitle": {
@@ -173431,6 +174860,10 @@
                           },
                           "content": {
                             "type": "string"
+                          },
+                          "editedAt": {
+                            "type": "string",
+                            "format": "date-time"
                           },
                           "isPinned": {
                             "type": "boolean"

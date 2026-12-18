@@ -9,8 +9,9 @@ import { mergeDirectoryMembers, type DirectoryMember } from '../../../utils/part
 const withoutEmail = (value: string) => (value.includes('@') ? value.split('@')[0].trim() || 'Usuario' : value);
 
 export default () => ({
+  // `requestedOrganization` (opcional): limita el directorio a esa organización.
   // `projectId` (documentId, opcional): solo los miembros con cuenta que tienen acceso a ese proyecto.
-  async members(userId: number, projectId?: string): Promise<DirectoryMember[]> {
+  async members(userId: number, requestedOrganization?: string, projectId?: string): Promise<DirectoryMember[]> {
     if (!userId) {
       throw new errors.ForbiddenError('User session is required.');
     }
@@ -38,12 +39,24 @@ export default () => ({
         },
       });
 
-    const organizationDocumentIds = activeMemberships
+    let organizationDocumentIds = activeMemberships
       .map(membership => membership.organization?.documentId)
       .filter(Boolean);
 
+    if (requestedOrganization !== undefined) {
+      if (!organizationDocumentIds.includes(requestedOrganization)) {
+        throw new errors.ForbiddenError('Organization access denied.');
+      }
+      organizationDocumentIds = [requestedOrganization];
+    }
+
     if (!organizationDocumentIds.length) {
       return [];
+    }
+
+    // Con proyecto y organización a la vez, el proyecto debe ser de esa organización.
+    if (project && !organizationDocumentIds.includes(project.organization?.documentId)) {
+      throw new errors.ForbiddenError('Organization access denied.');
     }
 
     const memberships = await strapi

@@ -4,11 +4,12 @@ import createError from 'http-errors';
 import { errors } from '@strapi/utils';
 import { authorizeWireframeProject } from './wireframe-scope';
 import { buildStitchFlowPrompt, normalizeWireframeBriefInput } from './wireframe-prompt';
+import { normalizeDesignSystem, readStoredDesignSystem, type DesignSystem } from './wireframe-design-system';
 import { createStitchProvider, validatedPngDataUrl } from './stitch-provider';
 import tenantAccess from '../../../policies/tenant-access';
 import { WIREFRAME_CREATE_ROLES } from '../../../utils/access';
 export const WIREFRAME_UID = 'api::stitch-wireframe.stitch-wireframe';
-export type WireframeVersion = {id:string;status:'generating'|'completed'|'partial'|'error'|'uncertain';createdAt:string;stitchUrl?:string;message?:string;flowSummary?:string;screens:Array<{id:string;title:string;imageDataUrl?:string}>};
+export type WireframeVersion = {id:string;status:'generating'|'completed'|'partial'|'error'|'uncertain';createdAt:string;stitchUrl?:string;message?:string;flowSummary?:string;designSystem?:DesignSystem;screens:Array<{id:string;title:string;imageDataUrl?:string}>};
 type Options = {strapi:any;authorize?:typeof tenantAccess;configured?:()=>boolean;schedule?:(job:()=>Promise<void>)=>void;provider?:any};
 function proposedFlowSummary():string {
   return 'Flujo propuesto en cinco pantallas: Login para acceder; Menú principal para elegir la tarea; Listado para consultar e iniciar; Formulario para capturar y validar; Revisión/envío para revisar y confirmar. El éxito se muestra en contexto y la descarga solo si los requisitos la justifican.';
@@ -46,9 +47,10 @@ export function createWireframesService(options: Options) {
       }
       screens.push({id:name,title:typeof item.title==='string'?item.title.slice(0,300):'Wireframe lo-fi',...(imageDataUrl?{imageDataUrl}:{})});
     }
+    const designSystem=readStoredDesignSystem(row.metadata?.designSystem);
     return {id:row.requestKey,status:row.status==='generating' && (row.ownerRun!==instance || !running.has(row.projectKey))?'uncertain':row.status,createdAt:row.startedAt,
       ...(projectName?{stitchUrl:`https://stitch.withgoogle.com/projects/${projectName.split('/')[1]}`} : {}),
-      ...(typeof row.metadata?.flowSummary==='string'?{flowSummary:compactStoredSummary(row.metadata.flowSummary)}:{}),screens};
+      ...(typeof row.metadata?.flowSummary==='string'?{flowSummary:compactStoredSummary(row.metadata.flowSummary)}:{}),...(designSystem?{designSystem}:{}),screens};
   };
   const authorityWhere=(row:any)=>({id:row.id,ownerRun:instance,status:'generating',activeKey:`${row.organizationKey}:${row.projectKey}`});
   async function assertAuthority(row:any) {
@@ -65,7 +67,7 @@ export function createWireframesService(options: Options) {
   async function work(userId:number,project:any,row:any) {
     try {
       await assertAuthority(row);
-      const result=await (options.provider || createStitchProvider)().generate({title:`${project.name} — lo-fi`,prompt:buildStitchFlowPrompt(row.metadata?.operation==='revision'?JSON.stringify(row.metadata.inputSnapshot):project.aiWireframeBrief),
+      const result=await (options.provider || createStitchProvider)().generate({title:`${project.name} — lo-fi`,prompt:buildStitchFlowPrompt(row.metadata?.operation==='revision'?JSON.stringify(row.metadata.inputSnapshot):project.aiWireframeBrief,readStoredDesignSystem(row.metadata?.designSystem)),
         beforeGenerate:()=>assertAuthority(row),
         onProject:async(projectName:string)=>save(row,{metadata:{...row.metadata,projectName,screens:[]}}),
         onScreen:async(screen:any)=>{
@@ -97,7 +99,8 @@ export function createWireframesService(options: Options) {
       const project=await authorizeWireframeProject(strapi,userId,input?.projectId,'create',authorize);
       const revision=input?.operation==='revision';
       const uuid=(value:any)=>typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!['projectId','confirmedExternalSend','requestId','operation','sourceVersionId'].includes(key)) || input.confirmedExternalSend !== true || !uuid(input.requestId) || (revision?(!uuid(input.sourceVersionId) || input.sourceVersionId===input.requestId):(input.operation!==undefined || input.sourceVersionId!==undefined))) throw new errors.ValidationError('Invalid wireframe request or missing external-send confirmation.');
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!['projectId','confirmedExternalSend','requestId','operation','sourceVersionId','designSystem'].includes(key)) || input.confirmedExternalSend !== true || !uuid(input.requestId) || (revision?(!uuid(input.sourceVersionId) || input.sourceVersionId===input.requestId):(input.operation!==undefined || input.sourceVersionId!==undefined))) throw new errors.ValidationError('Invalid wireframe request or missing external-send confirmation.');
+      const requestedDesignSystem=normalizeDesignSystem(input.designSystem);
       const previous=tails.get(project.documentId)||Promise.resolve();
       let release!:()=>void;
       const next=new Promise<void>(resolve=>{release=resolve;});
@@ -134,7 +137,8 @@ export function createWireframesService(options: Options) {
             const archivedClaim=`archived:${latest.requestKey}:${randomUUID()}`;
             const changed=await repository().updateMany({where:{id:latest.id,status:latest.status,ownerRun:latest.ownerRun,activeKey:latest.activeKey ?? null},data:{activeKey:archivedClaim,metadata:{...latest.metadata,supersededBy:input.requestId,archivedClaim:latest.metadata?.archivedClaim || {activeKey:latest.activeKey ?? null,ownerRun:latest.ownerRun}}}});
             if(changed.count!==1)throw new errors.ApplicationError('Revision source claim changed; reload history.');
-            const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey,status:'generating',metadata:{operation:'revision',revisionOf:latest.requestKey,inputSnapshot,flowSummary:proposedFlowSummary()}};
+            const designSystem=requestedDesignSystem===undefined?(readStoredDesignSystem(project.designSystem)??readStoredDesignSystem(latest.metadata?.designSystem)):requestedDesignSystem;
+            const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey,status:'generating',metadata:{operation:'revision',revisionOf:latest.requestKey,inputSnapshot,flowSummary:proposedFlowSummary(),...(designSystem?{designSystem}:{})}};
             const row=await repository().create({data});
             const saved=await repository().findOne({where:{id:row.id}});
             const source=await repository().findOne({where:{id:latest.id}});
@@ -148,7 +152,8 @@ export function createWireframesService(options: Options) {
         if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
         if(typeof project.aiWireframeBrief!=='string' || !project.aiWireframeBrief.trim() || project.aiWireframeBrief.length>30000)throw new errors.ValidationError('Save a nonempty wireframe brief (maximum 30000 characters) first.');
         await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId,WIREFRAME_CREATE_ROLES);
-        const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary()}};
+        const newDesignSystem=requestedDesignSystem===undefined?readStoredDesignSystem(project.designSystem):requestedDesignSystem;
+        const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary(),...(newDesignSystem?{designSystem:newDesignSystem}:{})}};
         const claimed=await strapi.db.transaction(async()=>{
           const current=await rowsFor(project);
           const replay=current.find((row:any)=>row.requestKey===input.requestId);

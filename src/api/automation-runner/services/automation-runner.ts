@@ -4,6 +4,7 @@ import { findAccessibleProject } from '../../automation-ingestion/controllers/au
 import { resolveActorName } from '../../test-run-result/services/test-run-result';
 import { assertProjectLoadedWritable } from '../../../utils/project-archive';
 import { AUTOMATION_ACTOR_NAME, buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
+import { connectionLabelFor } from '../../../utils/automation-connection-label';
 import { catalogInput, digest, fail, LEASE_MS, positiveId, referenceProblem, requiredString, validateOutcomes, type SelectedCase } from './protocol';
 
 const RUNNER = 'api::automation-runner.automation-runner' as any;
@@ -170,7 +171,7 @@ export default {
         if (fresh) await expire(connected ? fresh : { ...fresh, lastSeenAt: '1970-01-01' });
       });
       const busy = await db(JOB).findOne({ where: { activeRunner: runner.id } }) || await db(CATALOG).findOne({ where: { activeRunner: runner.id } });
-      visible.push({ id: runner.id, label: runner.label, online: Boolean(connected && online(runner)), busy: Boolean(busy), catalog: runner.catalog,
+      visible.push({ id: runner.id, label: connectionLabelFor(runner.label, connection?.userId, ctx.state.user.id), online: Boolean(connected && online(runner)), busy: Boolean(busy), catalog: runner.catalog,
         environments: runner.environments || ['local'] });
     }
     const connections = await db(CONNECTION).findMany({ where: {
@@ -179,7 +180,7 @@ export default {
     const availableConnections = connections.map((connection: any) => {
       const registered = runners.find((runner: any) => runner.connectionId === connection.id);
       const runner = visible.find(item => item.id === registered?.id);
-      return { id: connection.id, label: connection.label, isOwnConnection: connection.userId === ctx.state.user.id,
+      return { id: connection.id, label: connectionLabelFor(connection.label, connection.userId, ctx.state.user.id), isOwnConnection: connection.userId === ctx.state.user.id,
         runnerId: runner?.id ?? null, online: runner?.online ?? false, busy: runner?.busy ?? false };
     });
     const allCases = await projectCases(run.project.documentId);
