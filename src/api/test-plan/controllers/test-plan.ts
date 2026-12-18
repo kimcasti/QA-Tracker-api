@@ -208,12 +208,15 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
     });
     const organizationDocumentId: string | undefined = project?.organization?.documentId;
 
-    // A missing project, another organization's project and a role that cannot manage events
+    // A missing project, another organization's project and a role that cannot create events
     // all answer the same way.
-    const canManage = Boolean(organizationDocumentId) && memberships.some(membership =>
-      membership.organization?.documentId === organizationDocumentId &&
-      (MANAGE_ROLES as string[]).includes(membership.organizationRole?.code ?? ''));
-    if (!canManage) throw new errors.ForbiddenError(AVAILABILITY_FORBIDDEN);
+    const roleCodes = memberships
+      .filter(membership => membership.organization?.documentId === organizationDocumentId)
+      .map(membership => membership.organizationRole?.code ?? '');
+    const canCreate = Boolean(organizationDocumentId) && roleCodes.some(code => (EVENT_CREATE_ROLES as string[]).includes(code));
+    if (!canCreate) throw new errors.ForbiddenError(AVAILABILITY_FORBIDDEN);
+    // Developer and Designer only learn that someone is busy and when, never what the event is.
+    const busyOnly = !roleCodes.some(code => (MANAGE_ROLES as string[]).includes(code));
 
     const scope = await getUserProjectAccessScope(strapi, userId, memberships);
     const isRestricted = scope.restrictedOrganizationDocumentIds.includes(organizationDocumentId!) &&
@@ -236,7 +239,7 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
           people: knownPeople,
           interval: query.interval,
           excludeEvent: query.excludeEvent,
-          canSeeProject: projectDocumentId => !isRestricted || (!!projectDocumentId && allowedProjects.has(projectDocumentId)),
+          canSeeProject: projectDocumentId => !busyOnly && (!isRestricted || (!!projectDocumentId && allowedProjects.has(projectDocumentId))),
         }),
         unknownPeople,
       },

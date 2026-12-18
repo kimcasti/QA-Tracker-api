@@ -95,6 +95,7 @@ export const EXPOSED_ACTIONS = [
   'api::project.project.storyMap',
   'api::project.project.upsertStoryMap',
   'api::project.project.saveWireframeBrief',
+  'api::project.project.saveDesignSystem',
   'api::project-environment-account.project-environment-account.list',
   'api::project-environment-account.project-environment-account.replace',
   'api::project-environment-account.project-environment-account.reveal',

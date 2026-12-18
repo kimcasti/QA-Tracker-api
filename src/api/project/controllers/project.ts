@@ -550,6 +550,45 @@ export function createProjectController(input: CreateProjectControllerInput) {
       };
     },
 
+    // Guarda solo el sistema de diseño del proyecto, para el rol Designer, que no puede editar el
+    // proyecto. Usa la misma validación que la actualización del proyecto y rechaza cualquier otra
+    // clave. La política ya descarta un proyecto archivado (PUT).
+    async saveDesignSystem(ctx) {
+      await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
+        { contentTypeUid: 'api::project.project', allowedRoles: WIREFRAME_CREATE_ROLES }, { strapi: input.strapi });
+      const userId = ctx.state.user?.id;
+      const documentId = ctx.params.documentId || ctx.params.id;
+
+      if (!userId) {
+        throw new errors.UnauthorizedError('Authentication is required.');
+      }
+
+      if (!documentId) {
+        throw new errors.ValidationError('Project documentId is required.');
+      }
+
+      const data = ctx.request.body?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        Object.keys(data).length !== 1 || !Object.prototype.hasOwnProperty.call(data, 'designSystem')) {
+        throw new errors.ValidationError('Only designSystem can be saved.');
+      }
+
+      // `null` quita la librería; lo inválido lanza ValidationError.
+      const designSystem = normalizeDesignSystem((data as Record<string, unknown>).designSystem) ?? null;
+
+      const existing = await input.strapi.documents('api::project.project').findOne({ documentId });
+      if (!existing) {
+        throw new errors.NotFoundError('Project not found.');
+      }
+
+      const updated = await input.strapi.documents('api::project.project').update({
+        documentId,
+        data: { designSystem } as Record<string, unknown>,
+      });
+
+      ctx.body = { data: { documentId: updated.documentId, designSystem: (updated as Record<string, unknown>).designSystem ?? null } };
+    },
+
     // Archivar es solo lectura reversible: no toca `status` ni borra nada. Es idempotente y el
     // archivado de un proyecto ya archivado conserva su fecha y su autor.
     async archive(ctx) {

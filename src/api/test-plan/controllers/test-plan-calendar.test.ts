@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import testPlan from './test-plan';
 
-type Role = 'owner' | 'manager' | 'viewer';
+type Role = 'owner' | 'manager' | 'viewer' | 'developer' | 'designer';
 
 const EXISTING = {
   documentId: 'E1', title: 'Kick-off', eventType: 'demo', date: '2026-03-10', time: '10:00', endTime: '11:00',
@@ -405,4 +405,51 @@ test('availability: events of archived projects do not occupy anyone and archive
   const active = await availability({}, { events: [slot({ documentId: 'live', project: { ...archivedProject, archivedAt: null } })] });
   assert.equal(active.body.data.people[0].conflicts.length, 1);
   assert.equal(JSON.stringify(active.body).includes('archivedAt'), false);
+});
+
+// -- developer and designer ---------------------------------------------------------------
+
+test('availability: developer and designer only learn the busy slot, never the event', async () => {
+  const events = [
+    slot({ documentId: 'seen', title: 'Visible title' }),
+    slot({ documentId: 'hidden-doc', title: 'Hidden title', eventType: 'client_meeting', time: '10:30', project: { documentId: 'pA2', key: 'PA2', name: 'Secret project' } }),
+  ];
+  for (const role of ['developer', 'designer'] as const) {
+    const { body } = await availability({}, { roleA: role, events });
+    const conflicts = body.data.people[0].conflicts;
+    assert.equal(conflicts.length, 2, role);
+    for (const conflict of conflicts) {
+      assert.equal(conflict.restricted, true, role);
+      assert.equal(conflict.event, null, role);
+      assert.deepEqual(Object.keys(conflict).sort(), ['assumedEnd', 'end', 'event', 'restricted', 'start']);
+    }
+    const serialized = JSON.stringify(body);
+    for (const secret of ['Visible title', 'Hidden title', 'seen', 'hidden-doc', 'pA2', 'PA2', 'PA', 'Secret project', 'Project A', 'client_meeting', 'demo']) {
+      assert.equal(serialized.includes(`"${secret}"`), false, `${role} leaks ${secret}`);
+    }
+  }
+});
+
+test('availability: owner and manager keep the same detailed answer as before', async () => {
+  const events = [slot({ documentId: 'seen', title: 'Visible title' })];
+  for (const role of ['owner', 'manager'] as const) {
+    const { body } = await availability({}, { roleA: role, assigned: ['pA'], events });
+    const [conflict] = body.data.people[0].conflicts;
+    assert.equal(conflict.restricted, false, role);
+    assert.equal(conflict.event.documentId, 'seen');
+    assert.equal(conflict.event.title, 'Visible title');
+    assert.equal(conflict.event.project.key, 'PA');
+  }
+});
+
+test('availability: developer and designer cannot query another organization or a missing project', async () => {
+  for (const role of ['developer', 'designer'] as const) {
+    for (const project of ['pB', 'missing']) {
+      await assert.rejects(availability({ project }, { roleA: role }), { name: 'ForbiddenError' });
+    }
+  }
+});
+
+test('availability: a viewer is still rejected', async () => {
+  await assert.rejects(availability({}, { roleA: 'viewer' }), { name: 'ForbiddenError' });
 });

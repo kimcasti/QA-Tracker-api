@@ -736,3 +736,25 @@ test('sistema de diseño del proyecto: la ampliación sin clave hereda la de la 
   assert.match(f.prompts[0], /Ant Design/);
   assert.doesNotMatch(f.prompts[0], /Material UI/);
 });
+
+test('ampliar: el designer amplía un boceto y el developer recibe 403 sin llamar a la IA', async () => {
+  const designer = fixture();
+  designer.f.role = 'designer';
+  seedSource(designer.f, baseSource());
+  designer.f.raw = { screens: [mkScreen('Reportes', { items: menu, active: 1 })] };
+  const version = await createWireframeSketchesService(designer.options).generate(7, expandInput());
+  assert.equal(version.spec.expansion?.addedScreens, 1);
+  assert.equal(designer.f.charges, 1);
+
+  const developer = fixture();
+  developer.f.role = 'developer';
+  seedSource(developer.f, baseSource());
+  await assert.rejects(createWireframeSketchesService(developer.options).generate(7, expandInput()), (error: any) => {
+    assert.ok(error instanceof errors.ForbiddenError);
+    assert.equal(error.details?.code, 'ROLE_NOT_ALLOWED');
+    return true;
+  });
+  assert.equal(developer.f.aiCalls, 0);
+  assert.equal(developer.f.charges, 0);
+  assert.equal(developer.f.rows.length, 1);
+});

@@ -114,7 +114,7 @@ const COLLABORATOR_WRITES: Record<string, string[]> = {
 };
 
 // Rutas con rol en la ruta abiertas SOLO al designer (guardar el brief de wireframes).
-const DESIGNER_ONLY_ROUTES = ['PUT project.saveWireframeBrief'];
+const DESIGNER_ONLY_ROUTES = ['PUT project.saveWireframeBrief', 'PUT project.saveDesignSystem'];
 
 test('developer and designer appear in exactly the expected role-gated routes', () => {
   for (const role of COLLABORATOR_ROLES) {
@@ -181,6 +181,7 @@ test('test plan update and delete keep MANAGE_ROLES and the story map and canvas
 //    wireframes y bocetos (generar, revisar, eliminar y crear el brief: designer), y los informes (colaboradores excluidos).
 //  - automatizacion: ENGINEERING_ROLES; Jira: ENGINEERING_ROLES o ADMIN_ROLES.
 //  - equipo: ADMIN/OWNER, y `current` rechaza a los colaboradores; facturacion igual.
+//  - disponibilidad (/test-plan-availability): EVENT_CREATE_ROLES en el controlador; developer y designer solo ven franjas ocupadas.
 //  - jira-account y jira-oauth guardan solo credenciales personales del usuario; me.* y
 //    participant-directory son del propio usuario o de su organizacion.
 const CONTROLLER_GATED = [
@@ -210,6 +211,7 @@ const CONTROLLER_GATED = [
   'PUT /organization-team/members/:documentId/deactivate', 'PUT /organization-team/members/:documentId/reactivate',
   'POST /organization-team/invitations/:documentId/resend', 'PUT /organization-team/invitations/:documentId/cancel',
   'GET /participant-directory/members',
+  'GET /test-plan-availability',
   'POST /plan-access/ai', 'POST /plan-access/export', 'POST /plan-access/export/consume', 'POST /plan-access/report',
 ].sort();
 
