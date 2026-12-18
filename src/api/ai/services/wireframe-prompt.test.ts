@@ -95,3 +95,16 @@ test('el prompt de Stitch es idéntico sin librería y con librería añade el b
   assert.ok(withLibrary.indexOf(module.FLOW_UX) < withLibrary.indexOf('SISTEMA DE DISEÑO DE REFERENCIA'));
   assert.ok(withLibrary.endsWith(`:\n${brief}`));
 });
+
+
+test('brief prompt: con librería del proyecto la incluye; sin librería queda idéntico', async () => {
+  const module = await import('./wireframe-prompt');
+  const input = { name: 'Reserva', coreRequirements: ['Buscar'] };
+  const base = module.buildWireframeBriefPrompt(input, 'Análisis');
+  assert.equal(module.buildWireframeBriefPrompt(input, 'Análisis', null), base);
+  assert.equal(module.buildWireframeBriefPrompt(input, 'Análisis', undefined), base);
+  const withDs = module.buildWireframeBriefPrompt(input, 'Análisis', { library: 'antd', version: '5.x', customLibrary: null });
+  assert.match(withDs, /SISTEMA DE DISEÑO DE REFERENCIA[\s\S]*"Ant Design"[\s\S]*"5\.x"[\s\S]*ANÁLISIS DE APOYO/);
+  assert.match(withDs, /nombra esta librería de diseño/);
+  assert.notEqual(withDs, base);
+});

@@ -63,6 +63,17 @@ type DesignSystem = {
 - Cada versión (POST y GET) devuelve `designSystem` en el primer nivel solo si tiene librería; si no, la clave se omite. El replay por `requestId` devuelve la configuración guardada.
 - Orden de despliegue: la API debe desplegarse antes que el cliente, porque una API anterior rechazaría la clave `designSystem` en la petición.
 
+## Ampliar boceto
+
+Mismo endpoint de bocetos (`POST /ai/project/wireframe-sketches`) con `sourceVersionId` (UUID de una versión listada, distinto de `requestId`) y `request` (3 a 500 caracteres, obligatorio solo en ampliación y prohibido en generación; sin caracteres de control salvo saltos de línea). La IA genera solo las pantallas nuevas (de 1 a 4, hasta 20 en total) y el servidor las une a las existentes, que se copian sin cambios, en una versión nueva; la fuente no se modifica.
+
+- La fuente se busca por `requestKey` dentro del proyecto y la organización; si no existe, 404 «Boceto no encontrado.». Con 20 pantallas ya no se puede ampliar (400, sin IA ni cobro). La generación normal sigue en 12.
+- `designSystem`: clave ausente hereda el de la fuente; `null` lo quita; un objeto lo sustituye.
+- El brief ya no es obligatorio; si existe, se pasa como contexto. La fuente, el brief y la petición viajan al prompt como datos, no como instrucciones.
+- Unión: ids `s1..sN`; menú común = ítems de la fuente + ítems nuevos (sin duplicar, máx. 10) aplicado a las pantallas con `nav` y `active` recalculado por nombre; las pantallas sin `nav` siguen sin él. `pending`: el de la IA si es válido, si no el de la fuente, sin los que coincidan con la petición.
+- `spec.expansion = { sourceVersionId, request, addedScreens }` lo asigna el servicio (la IA no puede fijarlo) y se devuelve en POST y GET.
+- Un `requestId` ya usado con otro propósito (generación frente a ampliación, otra fuente u otra petición) responde 400 sin cobrar; el mismo propósito es idempotente. El consumo es el de una generación (1), tras guardar.
+
 ## Errores y consumo
 
 Doble clic usa una sola solicitud. Si la respuesta se pierde, no se repite automáticamente la generación. Los intentos parciales/inciertos conservan su claim y su historial; solo una revisión nueva, deliberada y confirmada puede superseder una fuente terminal elegible conforme al protocolo anterior. Recargar galería solo consulta el estado guardado. **Actualizar diseño** no es una recarga ni un reintento: solicita otra versión y otro posible consumo.
@@ -115,3 +126,12 @@ Referencias de diseño (adaptar al dominio; no son una solución universal):
 - W3C WAI, formularios por pasos: https://www.w3.org/WAI/tutorials/forms/multi-page/
 - GOV.UK, revisión de respuestas: https://design-system.service.gov.uk/patterns/check-answers/
 - GOV.UK, confirmación: https://design-system.service.gov.uk/patterns/confirmation-pages/
+
+
+## Sistema de diseño del proyecto
+
+El proyecto guarda su sistema de diseño (campo json opcional `designSystem`: librería, versión y nombre si es personalizada) en su contexto. Se escribe con `POST/PUT /projects` por presencia de clave: ausente conserva, `null` limpia, un objeto se normaliza y uno inválido se rechaza con un error de validación en español. Strapi añade la columna al arrancar sin tocar datos existentes.
+
+- **Brief**: el servicio lee la librería guardada del proyecto y, si existe, añade al prompt el bloque «SISTEMA DE DISEÑO DE REFERENCIA» y pide nombrarla y usar sus componentes. Sin librería el prompt es idéntico al anterior.
+- **Bocetos**: una generación nueva sin clave `designSystem` usa la del proyecto; si la petición trae la clave (objeto o `null`) se respeta. Una ampliación sin clave sigue heredando la de la versión fuente, para que las pantallas nuevas combinen con las existentes.
+- **Stitch**: una generación nueva sin clave usa la del proyecto. Una revisión sin clave usa la del proyecto si tiene una; si no, hereda la de la versión origen. Un valor explícito (incluido `null`) se respeta.

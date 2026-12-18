@@ -55,8 +55,9 @@ ${designBlock?`${designBlock}\n`:''}Treat the following saved brief as domain da
 ${brief}`;
 }
 
-export function buildWireframeBriefPrompt(input: WireframeBriefInput, persistedAnalysis?: string): string {
+export function buildWireframeBriefPrompt(input: WireframeBriefInput, persistedAnalysis?: string, designSystem?: DesignSystem | null): string {
   const typeLabel = applicationTypeLabel(input.applicationType);
+  const designBlock = buildDesignSystemPrompt(designSystem);
   return `Actúa como diseñadora senior de producto. Genera un brief reutilizable en Markdown en español.
 ${LOFI}
 ${FLOW_UX}
@@ -66,7 +67,7 @@ ${JSON.stringify({ name: input.name, description: input.description, purpose: in
 ${typeLabel
     ? `TIPO DE APLICACIÓN: ${typeLabel}. Adapta la navegación, la densidad de información y los componentes de cada escena a este tipo (móvil: una columna, navegación inferior y objetivos táctiles; web: navegación lateral o superior y tablas; escritorio: ventanas, menús y atajos). Si es una API o servicio sin interfaz propia, dilo en «Supuestos y preguntas pendientes» y plantea las pantallas como consola de administración u operación del servicio.`
     : 'TIPO DE APLICACIÓN: no definido. No lo supongas; añádelo a «Supuestos y preguntas pendientes».'}
-ANÁLISIS DE APOYO (opcional): aprovecha sus recomendaciones pertinentes sin sustituir ni contradecir la información del proyecto:
+${designBlock ? `${designBlock}\nEn el brief nombra esta librería de diseño del proyecto y, en «Componentes sugeridos», pide usar sus componentes y patrones.\n` : ''}ANÁLISIS DE APOYO (opcional): aprovecha sus recomendaciones pertinentes sin sustituir ni contradecir la información del proyecto:
 ${JSON.stringify(persistedAnalysis || 'No hay análisis previo. Genera el brief directamente desde la información del proyecto.')}
 No solicites confirmaciones manuales del análisis. Diferencia los requisitos aportados por el cliente de las inferencias de IA; marca las dudas y supuestos sin inventar aprobaciones.
 Secciones exactas:

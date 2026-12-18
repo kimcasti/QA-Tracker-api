@@ -136,7 +136,7 @@ export function createWireframesService(options: Options) {
             const archivedClaim=`archived:${latest.requestKey}:${randomUUID()}`;
             const changed=await repository().updateMany({where:{id:latest.id,status:latest.status,ownerRun:latest.ownerRun,activeKey:latest.activeKey ?? null},data:{activeKey:archivedClaim,metadata:{...latest.metadata,supersededBy:input.requestId,archivedClaim:latest.metadata?.archivedClaim || {activeKey:latest.activeKey ?? null,ownerRun:latest.ownerRun}}}});
             if(changed.count!==1)throw new errors.ApplicationError('Revision source claim changed; reload history.');
-            const designSystem=requestedDesignSystem===undefined?readStoredDesignSystem(latest.metadata?.designSystem):requestedDesignSystem;
+            const designSystem=requestedDesignSystem===undefined?(readStoredDesignSystem(project.designSystem)??readStoredDesignSystem(latest.metadata?.designSystem)):requestedDesignSystem;
             const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey,status:'generating',metadata:{operation:'revision',revisionOf:latest.requestKey,inputSnapshot,flowSummary:proposedFlowSummary(),...(designSystem?{designSystem}:{})}};
             const row=await repository().create({data});
             const saved=await repository().findOne({where:{id:row.id}});
@@ -151,7 +151,8 @@ export function createWireframesService(options: Options) {
         if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
         if(typeof project.aiWireframeBrief!=='string' || !project.aiWireframeBrief.trim() || project.aiWireframeBrief.length>30000)throw new errors.ValidationError('Save a nonempty wireframe brief (maximum 30000 characters) first.');
         await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
-        const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary(),...(requestedDesignSystem?{designSystem:requestedDesignSystem}:{})}};
+        const newDesignSystem=requestedDesignSystem===undefined?readStoredDesignSystem(project.designSystem):requestedDesignSystem;
+        const data={documentId:randomUUID().replace(/-/g,''),projectKey:project.documentId,organizationKey:project.organization.documentId,requestKey:input.requestId,startedAt:new Date().toISOString(),ownerRun:instance,activeKey:`${project.organization.documentId}:${project.documentId}`,status:'generating',metadata:{flowSummary:proposedFlowSummary(),...(newDesignSystem?{designSystem:newDesignSystem}:{})}};
         const claimed=await strapi.db.transaction(async()=>{
           const current=await rowsFor(project);
           const replay=current.find((row:any)=>row.requestKey===input.requestId);

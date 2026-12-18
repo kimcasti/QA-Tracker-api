@@ -538,3 +538,26 @@ test('design system: the worker reads the stored configuration, not the request 
  await f.jobs.shift()!();
  assert.match(prompts[0],/Ant Design/);assert.doesNotMatch(prompts[0],/Material UI/);
 });
+
+
+test('design system del proyecto: generación sin clave usa la del proyecto; explícita se respeta',async()=>{
+ const create=await implementation();
+ for(const [label,extra,expected] of [['project',{},muiDs],['object',{designSystem:antdDs},antdDs],['null',{designSystem:null},null]] as const) {
+  const {f,options}=fixture();f.project.designSystem=muiDs;const prompts=capturePrompts(options);
+  const service=create(options);const version=await service.generate(7,{...generation,...extra});await f.jobs.shift()!();
+  if(expected){assert.deepEqual(version.designSystem,expected);assert.deepEqual(f.rows[0].metadata.designSystem,expected);assert.match(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA/);}
+  else{assert.equal('designSystem' in version,false);assert.equal('designSystem' in f.rows[0].metadata,false);assert.doesNotMatch(prompts[0],/SISTEMA DE DISEÑO DE REFERENCIA/);}
+  assert.equal(f.rows[0].status,'completed',label);
+ }
+});
+test('design system del proyecto: la revisión sin clave usa la del proyecto, si no la de origen; explícita se respeta',async()=>{
+ const create=await implementation();
+ for(const [label,projectDs,extra,expected] of [['project wins',muiDs,{},muiDs],['source fallback',undefined,{},antdDs],['explicit',muiDs,{designSystem:antdDs},antdDs],['explicit null',muiDs,{designSystem:null},null]] as const) {
+  const {f,options}=fixture();if(projectDs)f.project.designSystem=projectDs;
+  seedSource(f);f.rows[0].metadata.designSystem=antdDs;
+  const service=create(options);const version=await service.generate(7,{...revisionInput,...extra});
+  if(expected){assert.deepEqual(version.designSystem,expected,label);assert.deepEqual(f.rows[1].metadata.designSystem,expected,label);}
+  else{assert.equal('designSystem' in version,false,label);assert.equal('designSystem' in f.rows[1].metadata,false,label);}
+  await f.jobs.shift()!();
+ }
+});

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import { authorizeWireframeProject } from './wireframe-scope';
-import { buildSketchSpecPrompt, normalizeSketchSpec, type SketchSpec } from './wireframe-sketch-spec';
+import {
+  buildSketchExpandPrompt, buildSketchSpecPrompt, MAX_EXPANDED_SCREENS, MAX_SCREENS_PER_EXPANSION, mergeSketchExpansion,
+  normalizeSketchSpec, type SketchExpansion, type SketchSpec,
+} from './wireframe-sketch-spec';
 import { normalizeDesignSystem, readStoredDesignSystem, type DesignSystem } from './wireframe-design-system';
 import { requestAiJson } from './ai';
 import tenantAccess from '../../../policies/tenant-access';
@@ -25,13 +28,36 @@ function toIso(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+function readStoredExpansion(value: any): SketchExpansion | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { sourceVersionId, request, addedScreens } = value;
+  if (typeof sourceVersionId !== 'string' || !UUID.test(sourceVersionId) || typeof request !== 'string' || !request) return null;
+  if (!Number.isInteger(addedScreens) || addedScreens < 0 || addedScreens > MAX_EXPANDED_SCREENS) return null;
+  return { sourceVersionId, request, addedScreens };
+}
+
+// Normaliza la petición de ampliación: sin caracteres de control (salvo saltos de línea), espacios compactados, de 3 a 500 caracteres.
+function normalizeExpansionRequest(value: unknown): string {
+  const invalid = () => new errors.ValidationError('La petición de ampliación debe tener entre 3 y 500 caracteres.');
+  if (typeof value !== 'string') throw invalid();
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(value)) throw new errors.ValidationError('La petición de ampliación contiene caracteres no permitidos.');
+  const lines = value.replace(/\r\n?/g, '\n').split('\n').map(line => line.replace(/[^\S\n]+/g, ' ').trim());
+  const text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const length = [...text].length;
+  if (length < 3 || length > 500) throw invalid();
+  return text;
+}
+
 function toVersion(row: any): SketchVersion | null {
   const createdAt = toIso(row?.generatedAt);
   if (!createdAt || typeof row?.requestKey !== 'string') return null;
   try {
     // Nunca se expone contenido guardado sin volver a validarlo.
     const designSystem = readStoredDesignSystem(row.spec?.designSystem);
-    return { id: row.requestKey, createdAt, spec: normalizeSketchSpec(row.spec), ...(designSystem ? { designSystem } : {}) };
+    // Una versión ampliada puede tener hasta 20 pantallas: la lectura no debe recortarla.
+    const expansion = readStoredExpansion(row.spec?.expansion);
+    const spec = normalizeSketchSpec(row.spec, MAX_EXPANDED_SCREENS);
+    return { id: row.requestKey, createdAt, spec: expansion ? { ...spec, expansion } : spec, ...(designSystem ? { designSystem } : {}) };
   } catch {
     return null;
   }
@@ -66,13 +92,26 @@ export function createWireframeSketchesService(options: Options) {
     async generate(userId: number, input: any): Promise<SketchVersion> {
       if (
         !input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some(key => !['projectId', 'requestId', 'designSystem'].includes(key)) ||
+        Object.keys(input).some(key => !['projectId', 'requestId', 'designSystem', 'sourceVersionId', 'request'].includes(key)) ||
         typeof input.requestId !== 'string' || !UUID.test(input.requestId)
       ) {
         throw new errors.ValidationError('Solicitud de boceto no válida.');
       }
       const requestId: string = input.requestId;
-      const designSystem = normalizeDesignSystem(input.designSystem) ?? null;
+      const isExpansion = input.sourceVersionId !== undefined;
+      let sourceVersionId = '';
+      let expansionRequest = '';
+      if (isExpansion) {
+        if (typeof input.sourceVersionId !== 'string' || !UUID.test(input.sourceVersionId) || input.sourceVersionId.toLowerCase() === requestId.toLowerCase()) {
+          throw new errors.ValidationError('Solicitud de boceto no válida.');
+        }
+        sourceVersionId = input.sourceVersionId;
+        expansionRequest = normalizeExpansionRequest(input.request);
+      } else if (input.request !== undefined) {
+        throw new errors.ValidationError('Solicitud de boceto no válida.');
+      }
+      const requestedDesignSystem = normalizeDesignSystem(input.designSystem);
+      const purposeError = () => new errors.ValidationError('requestId was already used for a different purpose.');
       const project = await authorizeWireframeProject(strapi, userId, input.projectId, true, authorize);
       const tailKey = `${project.organization.documentId}:${project.documentId}`;
       const previous = tails.get(tailKey) || Promise.resolve();
@@ -83,21 +122,54 @@ export function createWireframeSketchesService(options: Options) {
       try {
         const find = () => repository().findOne({ where: { ...scope(project), requestKey: requestId } });
         const existing = await find();
+        // Una solicitud guardada solo se reutiliza con el mismo propósito (generación, o la misma ampliación).
+        const sameVersion = (version: SketchVersion) => {
+          const saved = version.spec.expansion;
+          if (!isExpansion) return !saved;
+          return !!saved && saved.sourceVersionId.toLowerCase() === sourceVersionId.toLowerCase() && saved.request === expansionRequest;
+        };
         if (existing) {
           const version = toVersion(existing);
-          if (version) return version;
-          throw new errors.ApplicationError('El boceto guardado para esta solicitud no es válido.');
+          if (!version) throw new errors.ApplicationError('El boceto guardado para esta solicitud no es válido.');
+          if (!sameVersion(version)) throw purposeError();
+          return version;
+        }
+        let source: SketchVersion | null = null;
+        if (isExpansion) {
+          const sourceRow = await repository().findOne({ where: { ...scope(project), requestKey: sourceVersionId } });
+          if (!sourceRow) throw new errors.NotFoundError('Boceto no encontrado.');
+          source = toVersion(sourceRow);
+          if (!source) throw new errors.ApplicationError('El boceto de origen no es válido.');
+          if (source.spec.screens.length >= MAX_EXPANDED_SCREENS) {
+            throw new errors.ValidationError(`Este boceto ya tiene el máximo de ${MAX_EXPANDED_SCREENS} pantallas y no se puede ampliar.`);
+          }
         }
         const brief = project.aiWireframeBrief;
-        if (typeof brief !== 'string' || !brief.trim() || brief.length > MAX_BRIEF_LENGTH) {
+        const briefValid = typeof brief === 'string' && !!brief.trim() && brief.length <= MAX_BRIEF_LENGTH;
+        if (!isExpansion && !briefValid) {
           throw new errors.ValidationError('Guarda primero el brief de wireframe del proyecto.');
         }
+        const designSystem = (isExpansion
+          ? (requestedDesignSystem === undefined ? source!.designSystem ?? null : requestedDesignSystem)
+          : (requestedDesignSystem === undefined ? readStoredDesignSystem(project.designSystem) : requestedDesignSystem)) ?? null;
+        const maxNew = source ? Math.min(MAX_SCREENS_PER_EXPANSION, MAX_EXPANDED_SCREENS - source.spec.screens.length) : 0;
         const planAccess = strapi.service('api::plan-access.plan-access');
         await planAccess.authorizeAi(userId, project.documentId);
-        const raw = await requestJson(buildSketchSpecPrompt({ name: project.name, brief, applicationType: project.applicationType ?? undefined, designSystem }));
+        const prompt = source
+          ? buildSketchExpandPrompt({ name: project.name, brief: briefValid ? brief : undefined, applicationType: project.applicationType ?? undefined, designSystem, source: source.spec, request: expansionRequest, maxNew })
+          : buildSketchSpecPrompt({ name: project.name, brief, applicationType: project.applicationType ?? undefined, designSystem });
+        const raw = await requestJson(prompt);
         let spec: SketchSpec;
         try {
-          spec = normalizeSketchSpec(raw);
+          if (source) {
+            const added = normalizeSketchSpec(raw, maxNew);
+            spec = {
+              ...mergeSketchExpansion(source.spec, added, expansionRequest, Array.isArray((raw as any)?.pending)),
+              expansion: { sourceVersionId, request: expansionRequest, addedScreens: added.screens.length },
+            };
+          } else {
+            spec = normalizeSketchSpec(raw);
+          }
         } catch {
           throw new errors.ApplicationError('La respuesta del proveedor IA no fue válida.');
         }
@@ -111,7 +183,10 @@ export function createWireframeSketchesService(options: Options) {
           // Carrera entre instancias: si otra ya guardó esta solicitud, se devuelve sin cobrar.
           const winner = await find();
           const version = winner ? toVersion(winner) : null;
-          if (version) return version;
+          if (version) {
+            if (!sameVersion(version)) throw purposeError();
+            return version;
+          }
           throw error;
         }
         await planAccess.consumeAiUsage(userId, project.documentId, 1);

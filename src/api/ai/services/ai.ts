@@ -1,6 +1,7 @@
 import { errors } from '@strapi/utils';
 import { buildWireframeBriefPrompt, normalizeWireframeBriefInput, type WireframeBriefInput } from './wireframe-prompt';
 import { authorizeWireframeProject } from './wireframe-scope';
+import { readStoredDesignSystem } from './wireframe-design-system';
 import { applicationTypeLabel } from '../../project/application-type';
 import { normalizeGeminiError } from '../../../utils/ai-provider-errors';
 
@@ -1484,7 +1485,7 @@ Responde solo con Markdown.`;
     if (project.aiProjectInsights != null && (typeof project.aiProjectInsights !== 'string' || project.aiProjectInsights.length > 20000)) {
       throw new errors.ValidationError('Invalid persisted project analysis.');
     }
-    const prompt = buildWireframeBriefPrompt(input, project.aiProjectInsights || undefined);
+    const prompt = buildWireframeBriefPrompt(input, project.aiProjectInsights || undefined, readStoredDesignSystem(project.designSystem));
 
     return runAiAction(userId, payload.projectId, () =>
       withAiFallback(

@@ -177,6 +177,7 @@ test('project create persists normalized payload for authorized users', async ()
     aiProjectInsightsContextHash: '',
     aiWireframeBriefContextHash: '',
     applicationType: null,
+    designSystem: null,
     serviceBillingPhases: JSON.stringify([{ name: 'descubrimiento' }]),
     proposalType: null,
     proposalSentAt: null,
@@ -562,4 +563,48 @@ test('project accepts tomorrow (UTC) but rejects the day after tomorrow', async 
       return true;
     },
   );
+});
+
+
+test('project designSystem: create acepta objeto válido (normalizado), ausente o null; rechaza inválido', async () => {
+  const captured: { create?: any; update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.create(createCtx({ name: 'Portal', organization: 'org-1', designSystem: { library: 'antd', version: ' 5.x ' } }) as any);
+  assert.deepEqual(captured.create.data.designSystem, { library: 'antd', version: '5.x', customLibrary: null });
+  await controller.create(createCtx({ name: 'Portal', organization: 'org-1' }) as any);
+  assert.equal(captured.create.data.designSystem, null);
+  await controller.create(createCtx({ name: 'Portal', organization: 'org-1', designSystem: null }) as any);
+  assert.equal(captured.create.data.designSystem, null);
+
+  captured.create = undefined;
+  for (const value of ['antd', { library: 'bootstrap' }, { library: 'custom' }, { library: 'antd', extra: 1 }]) {
+    await assert.rejects(
+      () => controller.create(createCtx({ name: 'Portal', organization: 'org-1', designSystem: value }) as any),
+      (error: unknown) => error instanceof errors.ValidationError && /sistema de diseño|librería/.test((error as Error).message),
+    );
+  }
+  assert.equal(captured.create, undefined);
+});
+
+test('project designSystem: update ausente conserva, null limpia, objeto normaliza e inválido rechaza', async () => {
+  const captured: { update?: any } = {};
+  const controller = createDateTestController(captured);
+
+  await controller.update(createUpdateCtx({ name: 'Portal' }) as any);
+  assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'designSystem'), false);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', designSystem: null }) as any);
+  assert.equal(Object.prototype.hasOwnProperty.call(captured.update.data, 'designSystem'), true);
+  assert.equal(captured.update.data.designSystem, null);
+
+  await controller.update(createUpdateCtx({ name: 'Portal', designSystem: { library: 'custom', customLibrary: ' Sistema Interno ' } }) as any);
+  assert.deepEqual(captured.update.data.designSystem, { library: 'custom', version: null, customLibrary: 'Sistema Interno' });
+
+  captured.update = undefined;
+  await assert.rejects(
+    () => controller.update(createUpdateCtx({ name: 'Portal', designSystem: { library: 'bootstrap' } }) as any),
+    (error: unknown) => error instanceof errors.ValidationError && (error as Error).message === 'Configuración del sistema de diseño no válida.',
+  );
+  assert.equal(captured.update, undefined);
 });

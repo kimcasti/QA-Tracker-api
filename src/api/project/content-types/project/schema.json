@@ -64,6 +64,9 @@
       "type": "enumeration",
       "enum": ["web", "mobile", "web_mobile", "api", "desktop"]
     },
+    "designSystem": {
+      "type": "json"
+    },
     "serviceBillingPhases": {
       "type": "text"
     },

@@ -12,6 +12,7 @@ import {
 } from '../../../utils/plan-enforcement';
 import { isApplicationType } from '../application-type';
 import { normalizeProjectEnvironments } from '../project-environments';
+import { normalizeDesignSystem } from '../../ai/services/wireframe-design-system';
 import { deleteOrphanedAccounts } from '../../project-environment-account/cleanup';
 import { resolveActorName } from '../../test-run-result/services/test-run-result';
 import {
@@ -42,6 +43,7 @@ type ProjectPayload = {
   aiProjectInsightsContextHash?: string | null;
   aiWireframeBriefContextHash?: string | null;
   applicationType?: string | null;
+  designSystem?: unknown;
   serviceBillingPhases?: unknown;
   proposalType?: 'phases' | 'services' | 'mixed' | null;
   proposalSentAt?: string | null;
@@ -194,6 +196,7 @@ function normalizeProjectData(payload: ProjectPayload) {
       payload.aiWireframeBrief,
     ),
     applicationType: normalizeApplicationType(payload.applicationType),
+    designSystem: normalizeDesignSystem(payload.designSystem) ?? null,
     serviceBillingPhases: normalizedServiceBillingPhases,
     proposalType: payload.proposalType || null,
     proposalSentAt: payload.proposalSentAt || null,
