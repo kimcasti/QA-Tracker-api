@@ -1,4 +1,4 @@
-import { ADMIN_ROLES, MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 
 // El :documentId de la URL es el del PROYECTO: la autorización se resuelve sobre él.
 // `allowArchived`: revelar una cuenta es un POST que solo lee, así que sigue permitido en un
@@ -20,7 +20,7 @@ export default {
       method: 'GET',
       path: '/projects/:documentId/environment-accounts',
       handler: 'project-environment-account.list',
-      config: { auth: {}, policies: policies(READ_ROLES) },
+      config: { auth: {}, policies: policies(PROJECT_READ_ROLES) },
     },
     {
       method: 'PUT',
@@ -32,7 +32,7 @@ export default {
       method: 'POST',
       path: '/projects/:documentId/environment-accounts/:accountDocumentId/reveal',
       handler: 'project-environment-account.reveal',
-      config: { auth: {}, policies: policies(MANAGE_ROLES, true) },
+      config: { auth: {}, policies: policies(ENVIRONMENT_ACCOUNT_REVEAL_ROLES, true) },
     },
   ],
 };

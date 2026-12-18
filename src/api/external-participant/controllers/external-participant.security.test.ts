@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import router from '../routes/external-participant';
 import controllerFactory from './external-participant';
 import policy from '../../../policies/tenant-access';
-import { READ_ROLES } from '../../../utils/access';
+import { PROJECT_READ_ROLES } from '../../../utils/access';
 import { fixture, context } from '../../../utils/tenant-test-fixture';
 
 function matches(row: any, filter: any): boolean {
@@ -28,13 +28,13 @@ function setup() {
   return { ...f, controller: controllerFactory({ strapi: f.strapi }) };
 }
 
-test('actual inherited findOne route has tenant policy with READ_ROLES', () => {
+test('actual inherited findOne route has tenant policy with PROJECT_READ_ROLES', () => {
   setup();
   const route = router.routes.find((r: any) => r.method === 'GET' && r.path.includes('/:'))!;
   assert.ok(route);
   const guard = (route.config.policies ?? []).find((p: any) => p.name === 'global::tenant-access');
   assert.ok(guard, 'findOne must have tenant guard');
-  assert.deepEqual(guard.config.allowedRoles, READ_ROLES);
+  assert.deepEqual(guard.config.allowedRoles, PROJECT_READ_ROLES);
 });
 
 test('organization-directory creation and editing omit absent sourceProject', async () => {
@@ -178,7 +178,7 @@ test('real list policy passes sourceProject predicates to controller without los
   f.strapi.documents = (type: string) => type === uid ? { findMany: async (query: any) => { seen = query; return []; } } : documents(type);
   const ctx: any = context(undefined, {}, 'GET');
   ctx.query = { filters: { name: { $eq: 'needle' } } };
-  await policy(ctx, { contentTypeUid: uid, allowedRoles: READ_ROLES }, f);
+  await policy(ctx, { contentTypeUid: uid, allowedRoles: PROJECT_READ_ROLES }, f);
   const scopedFilters = ctx.query.filters;
   await f.controller.find(ctx);
   assert.deepEqual(seen.filters.$and[0], scopedFilters);

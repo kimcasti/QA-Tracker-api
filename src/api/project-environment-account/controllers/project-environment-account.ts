@@ -1,6 +1,6 @@
 import { errors } from '@strapi/utils';
 import tenantAccess from '../../../policies/tenant-access';
-import { ADMIN_ROLES, MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { ensureProjectAccess } from '../../project/controllers/project';
 import { createRateLimiter } from '../../../utils/rate-limit';
 import { decryptAccountPassword, encryptAccountPassword } from '../../../utils/environment-account-crypto';
@@ -112,7 +112,7 @@ export function createProjectEnvironmentAccountController({
 
   return {
     async list(ctx) {
-      const { projectDocumentId } = await authorize(ctx, 'GET', READ_ROLES);
+      const { projectDocumentId } = await authorize(ctx, 'GET', PROJECT_READ_ROLES);
 
       await respondWithList(ctx, projectDocumentId);
     },
@@ -261,7 +261,7 @@ export function createProjectEnvironmentAccountController({
     },
 
     async reveal(ctx) {
-      const { userId, projectDocumentId } = await authorize(ctx, 'POST', MANAGE_ROLES);
+      const { userId, projectDocumentId } = await authorize(ctx, 'POST', ENVIRONMENT_ACCOUNT_REVEAL_ROLES);
 
       if (!allowReveal(String(userId))) {
         ctx.throw(429, 'Demasiadas solicitudes. Espera un momento.');

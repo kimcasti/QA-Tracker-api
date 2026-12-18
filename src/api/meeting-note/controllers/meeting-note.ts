@@ -1,6 +1,6 @@
 import { factories } from '@strapi/strapi';
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, MEETING_NOTE_CREATE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { keepPresentKeys } from '../../../utils/partial-update';
@@ -71,11 +71,11 @@ async function resolveOrganizationDocumentId(userId: number, payload: MeetingNot
 
 export default factories.createCoreController('api::meeting-note.meeting-note', () => ({
   async find(ctx) {
-    return findTenantScoped(this, ctx, { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: READ_ROLES });
+    return findTenantScoped(this, ctx, { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: PROJECT_READ_ROLES });
   },
 
   async create(ctx) {
-    await tenantAccess(ctx, { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: MANAGE_ROLES }, { strapi });
+    await tenantAccess(ctx, { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: MEETING_NOTE_CREATE_ROLES }, { strapi });
     const userId = ctx.state.user?.id;
 
     if (!userId) {
@@ -89,7 +89,22 @@ export default factories.createCoreController('api::meeting-note.meeting-note', 
       throw new errors.ValidationError('Meeting note project is required.');
     }
 
-    const organizationDocumentId = await resolveOrganizationDocumentId(userId, payload);
+    const requestedOrganizationDocumentId = await resolveOrganizationDocumentId(userId, payload);
+    const project = await strapi.documents('api::project.project').findOne({
+      documentId: projectDocumentId,
+      populate: { organization: true },
+    });
+
+    if (!project?.organization?.documentId) {
+      throw new errors.NotFoundError('Project not found.');
+    }
+
+    // La minuta es de la organización del proyecto: el cuerpo no puede fijar otra.
+    if (payload.organization !== undefined && requestedOrganizationDocumentId !== project.organization.documentId) {
+      throw new errors.ForbiddenError('The meeting note organization must match the project organization.');
+    }
+
+    const organizationDocumentId = project.organization.documentId;
 
     const created = await strapi.documents('api::meeting-note.meeting-note').create({
       data: {

@@ -2,7 +2,7 @@ import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
-import { ADMIN_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, PROJECT_READ_ROLES, WIREFRAME_CREATE_ROLES } from '../../../utils/access';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { keepPresentKeys } from '../../../utils/partial-update';
 import { getEffectivePlan } from '../../../utils/subscription';
@@ -24,6 +24,8 @@ import {
   getUserMemberships,
   getUserProjectAccessScope,
 } from '../../../utils/tenant';
+
+const WIREFRAME_BRIEF_MAX_LENGTH = 30000;
 
 type ProjectPayload = {
   name?: string;
@@ -478,6 +480,71 @@ export function createProjectController(input: CreateProjectControllerInput) {
       }
 
       ctx.body = { data: updated };
+    },
+
+    // Guarda solo el brief de wireframes (y su hash), para el rol Designer, que no puede editar el
+    // proyecto. Rechaza cualquier otra clave. La política ya descarta un proyecto archivado (PUT).
+    async saveWireframeBrief(ctx) {
+      await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
+        { contentTypeUid: 'api::project.project', allowedRoles: WIREFRAME_CREATE_ROLES }, { strapi: input.strapi });
+      const userId = ctx.state.user?.id;
+      const documentId = ctx.params.documentId || ctx.params.id;
+
+      if (!userId) {
+        throw new errors.UnauthorizedError('Authentication is required.');
+      }
+
+      if (!documentId) {
+        throw new errors.ValidationError('Project documentId is required.');
+      }
+
+      const data = ctx.request.body?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        Object.keys(data).some(key => !['aiWireframeBrief', 'aiWireframeBriefContextHash'].includes(key))) {
+        throw new errors.ValidationError('Only aiWireframeBrief and aiWireframeBriefContextHash can be saved.');
+      }
+
+      const { aiWireframeBrief: brief, aiWireframeBriefContextHash: hash } = data as Record<string, unknown>;
+      if (typeof brief !== 'string' || brief.length > WIREFRAME_BRIEF_MAX_LENGTH) {
+        throw new errors.ValidationError(`The wireframe brief must be text of at most ${WIREFRAME_BRIEF_MAX_LENGTH} characters.`);
+      }
+      if (hash != null && (typeof hash !== 'string' || hash.length > 64)) {
+        throw new errors.ValidationError('Invalid wireframe brief context hash.');
+      }
+
+      const existing = await input.strapi.documents('api::project.project').findOne({
+        documentId,
+        populate: { organization: true },
+      });
+
+      if (!existing) {
+        throw new errors.NotFoundError('Project not found.');
+      }
+
+      // Guardar un brief no vacío es una función de IA del plan; quitarlo no lo exige.
+      if (brief.trim() && existing.organization?.documentId) {
+        await dependencies.assertOrganizationFeatureAvailable({
+          organizationDocumentId: existing.organization.documentId,
+          feature: 'ai',
+          featureLabel: 'funciones de IA para guardar insights o briefs generados',
+        });
+      }
+
+      const updated = await input.strapi.documents('api::project.project').update({
+        documentId,
+        data: {
+          aiWireframeBrief: brief,
+          aiWireframeBriefContextHash: normalizeContextHash(hash, brief),
+        },
+      });
+
+      ctx.body = {
+        data: {
+          documentId: updated.documentId,
+          aiWireframeBrief: updated.aiWireframeBrief,
+          aiWireframeBriefContextHash: updated.aiWireframeBriefContextHash,
+        },
+      };
     },
 
     // Archivar es solo lectura reversible: no toca `status` ni borra nada. Es idempotente y el

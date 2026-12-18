@@ -1,5 +1,5 @@
 // Roles colaboradores en bocetos: ambos listan; solo el designer (y los roles de gestion) genera;
-// ninguno elimina; el cobro de IA usa WIREFRAME_CREATE_ROLES.
+// el designer tambien elimina, developer no; el cobro de IA usa WIREFRAME_CREATE_ROLES.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTenantAccessPolicy } from '../../../policies/tenant-access';
@@ -47,13 +47,23 @@ for (const role of ['developer', 'designer']) {
     assert.deepEqual(await createWireframeSketchesService(options).list(7, 'project1'), { versions: [] });
   });
 
-  test(`${role} cannot delete a sketch`, async () => {
-    const { f, options } = fixture(role);
-    f.rows.push({ id: 1, requestKey: requestId, projectKey: 'project1', organizationKey: 'org1', generatedAt: new Date().toISOString(), spec: raw });
-    await assert.rejects(createWireframeSketchesService(options).remove(7, 'project1', requestId), roleNotAllowed);
-    assert.equal(f.rows.length, 1);
-  });
 }
+
+const savedSketch = { id: 1, requestKey: requestId, projectKey: 'project1', organizationKey: 'org1', generatedAt: new Date().toISOString(), spec: raw };
+
+test('developer cannot delete a sketch', async () => {
+  const { f, options } = fixture('developer');
+  f.rows.push({ ...savedSketch });
+  await assert.rejects(createWireframeSketchesService(options).remove(7, 'project1', requestId), roleNotAllowed);
+  assert.equal(f.rows.length, 1);
+});
+
+test('designer deletes a sketch', async () => {
+  const { f, options } = fixture('designer');
+  f.rows.push({ ...savedSketch });
+  await createWireframeSketchesService(options).remove(7, 'project1', requestId);
+  assert.equal(f.rows.length, 0);
+});
 
 test('developer cannot generate a sketch: no AI call, no write, no charge', async () => {
   const { f, options } = fixture('developer');

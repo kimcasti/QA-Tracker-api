@@ -7,9 +7,12 @@ import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   COLLABORATOR_ROLES,
+  ENVIRONMENT_ACCOUNT_REVEAL_ROLES,
   EVENT_CREATE_ROLES,
   MANAGE_ROLES,
+  MEETING_NOTE_CREATE_ROLES,
   PROJECT_READ_ROLES,
+  WIREFRAME_CREATE_ROLES,
 } from '../utils/access';
 
 type RouteInfo = { file: string; method: string; path: string; handler: string; auth: unknown; policies: any[] };
@@ -93,7 +96,25 @@ const COLLABORATOR_ROUTES = [
   'GET api::test-plan.test-plan.find',
   'GET api::test-plan.test-plan.findOne',
   'POST api::test-plan.test-plan.create',
+  // Minutas (ver y crear), cuentas de prueba (ver y revelar) y contactos externos (solo ver).
+  'GET api::meeting-note.meeting-note.find',
+  'GET api::meeting-note.meeting-note.findOne',
+  'POST api::meeting-note.meeting-note.create',
+  'GET project-environment-account.list',
+  'POST project-environment-account.reveal',
+  'GET api::external-participant.external-participant.find',
+  'GET api::external-participant.external-participant.findOne',
 ];
+
+// Las unicas escrituras (POST) abiertas a los colaboradores, y la lista dedicada de cada una.
+const COLLABORATOR_WRITES: Record<string, string[]> = {
+  'POST api::test-plan.test-plan.create': EVENT_CREATE_ROLES,
+  'POST api::meeting-note.meeting-note.create': MEETING_NOTE_CREATE_ROLES,
+  'POST project-environment-account.reveal': ENVIRONMENT_ACCOUNT_REVEAL_ROLES,
+};
+
+// Rutas con rol en la ruta abiertas SOLO al designer (guardar el brief de wireframes).
+const DESIGNER_ONLY_ROUTES = ['PUT project.saveWireframeBrief'];
 
 test('developer and designer appear in exactly the expected role-gated routes', () => {
   for (const role of COLLABORATOR_ROLES) {
@@ -101,7 +122,8 @@ test('developer and designer appear in exactly the expected role-gated routes', 
       .filter(route => policyRoles(route)!.includes(role))
       .map(route => `${route.method} ${route.handler}`)
       .sort();
-    assert.deepEqual(found, [...COLLABORATOR_ROUTES].sort(), `unexpected route access for ${role}`);
+    const expected = role === 'designer' ? [...COLLABORATOR_ROUTES, ...DESIGNER_ONLY_ROUTES] : COLLABORATOR_ROUTES;
+    assert.deepEqual(found, [...expected].sort(), `unexpected route access for ${role}`);
   }
 });
 
@@ -111,7 +133,9 @@ test('collaborators only reach routes through the dedicated lists, never through
     const hasCollaborator = roles.some(role => (COLLABORATOR_ROLES as string[]).includes(role));
     if (!hasCollaborator) continue;
     const text = JSON.stringify(roles);
-    const dedicated = route.method === 'POST' ? EVENT_CREATE_ROLES : PROJECT_READ_ROLES;
+    const key = `${route.method} ${route.handler}`;
+    const dedicated = DESIGNER_ONLY_ROUTES.includes(key) ? WIREFRAME_CREATE_ROLES
+      : COLLABORATOR_WRITES[key] ?? (route.method === 'POST' ? EVENT_CREATE_ROLES : PROJECT_READ_ROLES);
     assert.equal(text, JSON.stringify(dedicated), `${route.method} ${route.handler}`);
   }
 });
@@ -119,11 +143,25 @@ test('collaborators only reach routes through the dedicated lists, never through
 test('writes, deletes and reorders stay out of reach of the collaborators', () => {
   for (const route of roleGated) {
     const isRead = route.method === 'GET';
-    const isEventCreate = route.method === 'POST' && route.handler === 'api::test-plan.test-plan.create';
-    if (isRead || isEventCreate) continue;
+    const isAllowedWrite = `${route.method} ${route.handler}` in COLLABORATOR_WRITES;
+    if (isRead || isAllowedWrite) continue;
+    const designerOnly = DESIGNER_ONLY_ROUTES.includes(`${route.method} ${route.handler}`);
     for (const role of COLLABORATOR_ROLES) {
-      assert.equal(policyRoles(route)!.includes(role), false, `${route.method} ${route.handler} allows ${role}`);
+      assert.equal(policyRoles(route)!.includes(role), designerOnly && role === 'designer', `${route.method} ${route.handler} allows ${role}`);
     }
+  }
+});
+
+test('minutas: update y delete siguen en MANAGE_ROLES; cuentas: replace sigue en ADMIN_ROLES; viewer no revela ni crea minutas', () => {
+  const find = (handler: string) => roleGated.find(route => route.handler === handler)!;
+  assert.deepEqual(policyRoles(find('api::meeting-note.meeting-note.update')), MANAGE_ROLES);
+  assert.deepEqual(policyRoles(find('api::meeting-note.meeting-note.delete')), MANAGE_ROLES);
+  assert.deepEqual(policyRoles(find('project-environment-account.replace')), ['owner', 'qa-lead']);
+  for (const handler of ['api::meeting-note.meeting-note.create', 'project-environment-account.reveal']) {
+    assert.equal(policyRoles(find(handler))!.includes('viewer'), false, handler);
+  }
+  for (const route of roleGated.filter(item => item.handler.startsWith('api::external-participant.external-participant.') && item.method !== 'GET')) {
+    for (const role of COLLABORATOR_ROLES) assert.equal(policyRoles(route)!.includes(role), false, `${route.method} ${route.handler}`);
   }
 });
 
@@ -140,7 +178,7 @@ test('test plan update and delete keep MANAGE_ROLES and the story map and canvas
 
 // Rutas de usuario sin rol en la ruta (las publicas, sin sesion ni politicas, quedan fuera). Cada una se resuelve en el controlador o el servicio:
 //  - IA y plan-access: MANAGE_ROLES (authorizeAi/consumeAiUsage/authorizeExport), salvo generar
-//    wireframes y bocetos (designer), y los informes (colaboradores excluidos).
+//    wireframes y bocetos (generar, revisar, eliminar y crear el brief: designer), y los informes (colaboradores excluidos).
 //  - automatizacion: ENGINEERING_ROLES; Jira: ENGINEERING_ROLES o ADMIN_ROLES.
 //  - equipo: ADMIN/OWNER, y `current` rechaza a los colaboradores; facturacion igual.
 //  - jira-account y jira-oauth guardan solo credenciales personales del usuario; me.* y

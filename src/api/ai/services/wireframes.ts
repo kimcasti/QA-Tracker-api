@@ -94,7 +94,7 @@ export function createWireframesService(options: Options) {
       return {configured:configured(),versions:rows.filter((row:any)=>!isDeleted(row)).map(dto)};
     },
     async generate(userId:number,input:any):Promise<WireframeVersion> {
-      const project=await authorizeWireframeProject(strapi,userId,input?.projectId,input?.operation==='revision'?true:'create',authorize);
+      const project=await authorizeWireframeProject(strapi,userId,input?.projectId,'create',authorize);
       const revision=input?.operation==='revision';
       const uuid=(value:any)=>typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
       if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!['projectId','confirmedExternalSend','requestId','operation','sourceVersionId'].includes(key)) || input.confirmedExternalSend !== true || !uuid(input.requestId) || (revision?(!uuid(input.sourceVersionId) || input.sourceVersionId===input.requestId):(input.operation!==undefined || input.sourceVersionId!==undefined))) throw new errors.ValidationError('Invalid wireframe request or missing external-send confirmation.');
@@ -114,7 +114,7 @@ export function createWireframesService(options: Options) {
         if(revision){
           if(!configured())throw new errors.ApplicationError('Stitch is not configured.');
           const inputSnapshot=normalizeWireframeBriefInput({name:project.name,description:project.description ?? undefined,purpose:project.purpose ?? undefined,coreRequirements:project.coreRequirements ?? [],businessRules:project.businessRules ?? undefined,applicationType:project.applicationType ?? undefined});
-          await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId);
+          await strapi.service('api::plan-access.plan-access').authorizeAi(userId,project.documentId,WIREFRAME_CREATE_ROLES);
           const actual=await strapi.db.transaction(async()=>{
             // Strapi 5 propagates this transaction implicitly through AsyncLocalStorage to query().
             const current=await rowsFor(project);
@@ -174,7 +174,7 @@ export function createWireframesService(options: Options) {
     },
     async remove(userId:number,projectId:string,versionId:string):Promise<void> {
       if(typeof versionId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(versionId))throw new errors.ValidationError('Invalid wireframe version id.');
-      const project=await authorizeWireframeProject(strapi,userId,projectId,true,authorize);
+      const project=await authorizeWireframeProject(strapi,userId,projectId,'create',authorize);
       const previous=tails.get(project.documentId)||Promise.resolve();
       let release!:()=>void;
       const next=new Promise<void>(resolve=>{release=resolve;});

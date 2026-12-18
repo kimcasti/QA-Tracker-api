@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, MEETING_NOTE_CREATE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 
 export default factories.createCoreRouter('api::meeting-note.meeting-note' as any, {
   config: {
@@ -7,7 +7,7 @@ export default factories.createCoreRouter('api::meeting-note.meeting-note' as an
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: READ_ROLES },
+          config: { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: PROJECT_READ_ROLES },
         },
       ],
     },
@@ -15,7 +15,7 @@ export default factories.createCoreRouter('api::meeting-note.meeting-note' as an
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: READ_ROLES },
+          config: { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: PROJECT_READ_ROLES },
         },
       ],
     },
@@ -23,7 +23,7 @@ export default factories.createCoreRouter('api::meeting-note.meeting-note' as an
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: MANAGE_ROLES },
+          config: { contentTypeUid: 'api::meeting-note.meeting-note', allowedRoles: MEETING_NOTE_CREATE_ROLES },
         },
       ],
     },

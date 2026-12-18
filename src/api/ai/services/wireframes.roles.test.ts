@@ -1,5 +1,5 @@
 // Roles colaboradores en wireframes: ambos listan; solo el designer (y los roles de gestion) genera
-// uno nuevo; ninguno revisa ni elimina; el cobro de IA usa WIREFRAME_CREATE_ROLES.
+// uno nuevo, lo revisa y lo elimina; developer no; el cobro de IA usa WIREFRAME_CREATE_ROLES.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTenantAccessPolicy } from '../../../policies/tenant-access';
@@ -67,15 +67,40 @@ for (const role of ['developer', 'designer']) {
     assert.deepEqual(await createWireframesService(options).list(7, 'project1'), { configured: true, versions: [] });
   });
 
-  test(`${role} can neither revise nor delete a wireframe`, async () => {
-    const { f, options } = fixture(role);
-    const service = createWireframesService(options);
-    await assert.rejects(service.generate(7, revisionInput), roleNotAllowed);
-    await assert.rejects(service.remove(7, 'project1', requestId), roleNotAllowed);
-    assert.equal(f.writes, 0);
-    assert.equal(f.jobs.length, 0);
-  });
 }
+
+test('developer can neither revise nor delete a wireframe', async () => {
+  const { f, options } = fixture('developer');
+  const service = createWireframesService(options);
+  await assert.rejects(service.generate(7, revisionInput), roleNotAllowed);
+  await assert.rejects(service.remove(7, 'project1', requestId), roleNotAllowed);
+  assert.equal(f.writes, 0);
+  assert.equal(f.jobs.length, 0);
+  assert.equal(f.authorizeCalls.length, 0);
+});
+
+test('designer revises the latest wireframe and the AI charge is made with WIREFRAME_CREATE_ROLES', async () => {
+  const { f, options } = fixture('designer');
+  const service = createWireframesService(options);
+  await service.generate(7, generateInput);
+  await f.jobs.shift()!();
+  f.consumeCalls.length = 0;
+  f.authorizeCalls.length = 0;
+  const version = await service.generate(7, revisionInput);
+  assert.equal(version.status, 'generating');
+  assert.deepEqual(f.authorizeCalls, [[7, 'project1', WIREFRAME_CREATE_ROLES]]);
+  await f.jobs.shift()!();
+  assert.deepEqual(f.consumeCalls, [[7, 'project1', 1, WIREFRAME_CREATE_ROLES]]);
+});
+
+test('designer deletes a wireframe version', async () => {
+  const { f, options } = fixture('designer');
+  const service = createWireframesService(options);
+  await service.generate(7, generateInput);
+  await f.jobs.shift()!();
+  await service.remove(7, 'project1', requestId);
+  assert.equal((await service.list(7, 'project1')).versions.length, 0);
+});
 
 test('developer cannot generate a wireframe and nothing is written or charged', async () => {
   const { f, options } = fixture('developer');

@@ -14,6 +14,10 @@ export const COLLABORATOR_ROLES: AccessRoleCode[] = ['developer', 'designer'];
 export const PROJECT_READ_ROLES: AccessRoleCode[] = [...READ_ROLES, ...COLLABORATOR_ROLES];
 export const EVENT_CREATE_ROLES: AccessRoleCode[] = [...MANAGE_ROLES, ...COLLABORATOR_ROLES];
 export const WIREFRAME_CREATE_ROLES: AccessRoleCode[] = [...MANAGE_ROLES, 'designer'];
+// Minutas: los colaboradores las ven y las crean, pero no las editan ni las eliminan (MANAGE_ROLES).
+export const MEETING_NOTE_CREATE_ROLES: AccessRoleCode[] = [...MANAGE_ROLES, ...COLLABORATOR_ROLES];
+// Cuentas de prueba: son compartidas, así que todos las ven (PROJECT_READ_ROLES) y las revelan salvo el viewer.
+export const ENVIRONMENT_ACCOUNT_REVEAL_ROLES: AccessRoleCode[] = [...MANAGE_ROLES, ...COLLABORATOR_ROLES];
 
 export const ACCESS_ROLE_SEEDS: Array<{
   code: AccessRoleCode;
@@ -90,6 +94,7 @@ export const EXPOSED_ACTIONS = [
   'api::project.project.unarchive',
   'api::project.project.storyMap',
   'api::project.project.upsertStoryMap',
+  'api::project.project.saveWireframeBrief',
   'api::project-environment-account.project-environment-account.list',
   'api::project-environment-account.project-environment-account.replace',
   'api::project-environment-account.project-environment-account.reveal',

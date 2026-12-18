@@ -56,7 +56,7 @@ export function createWireframeSketchesService(options: Options) {
       if (typeof versionId !== 'string' || !UUID.test(versionId)) {
         throw new errors.ValidationError('Versión de boceto no válida.');
       }
-      const project = await authorizeWireframeProject(strapi, userId, projectId, true, authorize);
+      const project = await authorizeWireframeProject(strapi, userId, projectId, 'create', authorize);
       const row = await repository().findOne({ where: { ...scope(project), requestKey: versionId } });
       if (!row) throw new errors.NotFoundError('Boceto no encontrado.');
       await repository().delete({ where: { id: row.id } });

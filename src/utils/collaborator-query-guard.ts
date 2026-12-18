@@ -15,6 +15,13 @@ export const COLLABORATOR_ALLOWED_TARGETS: ReadonlySet<string> = new Set([
   'api::test-plan.test-plan',
 ]);
 
+// Tipos que un colaborador puede consultar como raiz (listado propio) pero nunca alcanzar a traves de
+// una relacion: `project.meetingNotes` o `populate` hacia contactos siguen denegados.
+export const COLLABORATOR_ROOT_ONLY_TARGETS: ReadonlySet<string> = new Set([
+  'api::meeting-note.meeting-note',
+  'api::external-participant.external-participant',
+]);
+
 const MAX_DEPTH = 20;
 // Campos que existen en todo modelo y no son relaciones.
 const BASE_FIELDS = new Set(['id', 'documentId', 'createdAt', 'updatedAt', 'publishedAt', 'locale']);
@@ -225,7 +232,7 @@ export function createCollaboratorQueryGuard(strapi: { getModel?: (uid: string) 
   return {
     // Lanza ForbiddenError (ROLE_NOT_ALLOWED) si la consulta alcanza una relacion no permitida.
     assertQuery(contentTypeUid: string, query: unknown) {
-      if (!COLLABORATOR_ALLOWED_TARGETS.has(contentTypeUid)) return deny();
+      if (!COLLABORATOR_ALLOWED_TARGETS.has(contentTypeUid) && !COLLABORATOR_ROOT_ONLY_TARGETS.has(contentTypeUid)) return deny();
       if (query === undefined || query === null) return;
       if (!isPlainObject(query)) return deny();
       // Sin populate, filters ni sort no hay nada que recorrer (ni esquema que consultar).

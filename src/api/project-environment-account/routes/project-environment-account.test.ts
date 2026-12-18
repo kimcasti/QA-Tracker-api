@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import tenantAccess from '../../../policies/tenant-access';
-import { ADMIN_ROLES, EXPOSED_ACTIONS, MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES, EXPOSED_ACTIONS, MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 import { encryptAccountPassword } from '../../../utils/environment-account-crypto';
 import { createProjectEnvironmentAccountController } from '../controllers/project-environment-account';
 import routeModule from './project-environment-account';
@@ -23,7 +23,7 @@ test('routes expose list, replace and reveal on the project with tenant policies
     ],
   );
 
-  const expectedRoles = [READ_ROLES, ADMIN_ROLES, MANAGE_ROLES];
+  const expectedRoles = [PROJECT_READ_ROLES, ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES];
 
   routes.forEach((route, index) => {
     assert.notEqual(route.config.auth, false);
@@ -38,6 +38,7 @@ test('routes expose list, replace and reveal on the project with tenant policies
   });
 
   assert.equal(MANAGE_ROLES.includes('viewer'), false);
+  assert.equal(ENVIRONMENT_ACCOUNT_REVEAL_ROLES.includes('viewer'), false);
   assert.deepEqual(
     readdirSync(resolve('src/api/project-environment-account/routes')).filter(name => !name.endsWith('.test.ts')),
     ['project-environment-account.ts'],
@@ -78,6 +79,9 @@ const SCENARIOS: Scenario[] = [
   { name: 'qa-engineer', role: 'qa-engineer', allowed: [true, false, true] },
   { name: 'manager assigned', role: 'manager', assigned: true, allowed: [true, false, true] },
   { name: 'viewer assigned', role: 'viewer', assigned: true, allowed: [true, false, false] },
+  // Developer y designer: las cuentas son compartidas, las ven y las revelan, pero no las reemplazan.
+  { name: 'developer', role: 'developer', allowed: [true, false, true] },
+  { name: 'designer', role: 'designer', allowed: [true, false, true] },
   { name: 'manager not assigned', role: 'manager', assigned: false, allowed: [false, false, false] },
   { name: 'viewer not assigned', role: 'viewer', assigned: false, allowed: [false, false, false] },
   { name: 'owner of another organization', role: 'owner', otherOrganization: true, allowed: [false, false, false] },

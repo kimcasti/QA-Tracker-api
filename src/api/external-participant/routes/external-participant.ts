@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
 
 export default factories.createCoreRouter('api::external-participant.external-participant' as any, {
   config: {
@@ -9,7 +9,7 @@ export default factories.createCoreRouter('api::external-participant.external-pa
           name: 'global::tenant-access',
           config: {
             contentTypeUid: 'api::external-participant.external-participant',
-            allowedRoles: READ_ROLES,
+            allowedRoles: PROJECT_READ_ROLES,
           },
         },
       ],
@@ -20,7 +20,7 @@ export default factories.createCoreRouter('api::external-participant.external-pa
           name: 'global::tenant-access',
           config: {
             contentTypeUid: 'api::external-participant.external-participant',
-            allowedRoles: READ_ROLES,
+            allowedRoles: PROJECT_READ_ROLES,
           },
         },
       ],

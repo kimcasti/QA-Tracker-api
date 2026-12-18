@@ -1,11 +1,22 @@
 import { errors } from '@strapi/utils';
+import { COLLABORATOR_ROLES } from '../../../utils/access';
+import { getUserProjectAccessScope } from '../../../utils/tenant';
+import { filterVisibleProjects } from '../../me/services/me';
+import { ensureProjectAccess } from '../../project/controllers/project';
 import { mergeDirectoryMembers, type DirectoryMember } from '../../../utils/participant-directory';
 
+// Un nombre de un colaborador nunca lleva el correo de un miembro: se queda con lo anterior a la `@`.
+const withoutEmail = (value: string) => (value.includes('@') ? value.split('@')[0].trim() || 'Usuario' : value);
+
 export default () => ({
-  async members(userId: number): Promise<DirectoryMember[]> {
+  // `projectId` (documentId, opcional): solo los miembros con cuenta que tienen acceso a ese proyecto.
+  async members(userId: number, projectId?: string): Promise<DirectoryMember[]> {
     if (!userId) {
       throw new errors.ForbiddenError('User session is required.');
     }
+
+    // Mismo patrón que el resto de rutas de proyecto: 404 si no existe, 403 si es de otra organización.
+    const project = projectId ? await ensureProjectAccess({ strapi: strapi as any }, userId, projectId) : null;
 
     const activeMemberships = await strapi
       .documents('api::organization-membership.organization-membership')
@@ -20,6 +31,9 @@ export default () => ({
         populate: {
           organization: {
             fields: ['documentId'],
+          },
+          organizationRole: {
+            fields: ['code'],
           },
         },
       });
@@ -38,7 +52,7 @@ export default () => ({
         filters: {
           organization: {
             documentId: {
-              $in: organizationDocumentIds,
+              $in: project ? [project.organization?.documentId] : organizationDocumentIds,
             },
             status: 'active',
           },
@@ -46,8 +60,11 @@ export default () => ({
         },
         populate: {
           user: true,
+          organization: {
+            fields: ['documentId'],
+          },
           organizationRole: {
-            fields: ['name'],
+            fields: ['name', 'code'],
           },
         },
       });
@@ -73,6 +90,31 @@ export default () => ({
         sort: ['name:asc'],
       });
 
-    return mergeDirectoryMembers(memberships, externalParticipants);
+    let accessible = memberships;
+    if (project) {
+      // La misma regla que usa la API: roles de acceso automático, o una asignación al proyecto.
+      accessible = [];
+      for (const membership of memberships) {
+        const scope = await getUserProjectAccessScope(strapi as any, Number(membership.user?.id), [membership] as any);
+        if (filterVisibleProjects([project], scope).length > 0) accessible.push(membership);
+      }
+    }
+
+    // Con proyecto solo salen los miembros con cuenta: los contactos externos tienen su propia sección.
+    const directory = mergeDirectoryMembers(accessible, project ? [] : externalParticipants);
+    const isCollaborator = activeMemberships.some(membership =>
+      COLLABORATOR_ROLES.includes((membership.organizationRole?.code ?? '') as any));
+
+    // Developer y Designer ven los nombres, nunca los correos de los miembros con cuenta.
+    return isCollaborator
+      ? directory.map(member => (member.isExternal ? member : {
+          ...member,
+          email: undefined,
+          username: withoutEmail(member.username),
+          realName: withoutEmail(member.realName),
+          displayName: withoutEmail(member.displayName),
+          fullName: withoutEmail(member.fullName),
+        }))
+      : directory;
   },
 });

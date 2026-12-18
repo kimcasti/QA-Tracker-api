@@ -3,6 +3,7 @@ import { buildWireframeBriefPrompt, normalizeWireframeBriefInput, type Wireframe
 import { authorizeWireframeProject } from './wireframe-scope';
 import { applicationTypeLabel } from '../../project/application-type';
 import { normalizeGeminiError } from '../../../utils/ai-provider-errors';
+import { WIREFRAME_CREATE_ROLES } from '../../../utils/access';
 
 const GEMINI_MODEL = 'gemini-3.5-flash';
 const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
@@ -1090,12 +1091,13 @@ Normas empresariales:
 ${input.businessRules || 'No definidas'}`;
 }
 
-async function ensureAiEnabled(userId: number, projectId: string) {
-  await strapi.service('api::plan-access.plan-access').authorizeAi(userId, projectId);
+// `allowedRoles` solo se pasa en las acciones abiertas a más roles que MANAGE_ROLES (el brief del Designer).
+async function ensureAiEnabled(userId: number, projectId: string, allowedRoles?: readonly string[]) {
+  await strapi.service('api::plan-access.plan-access').authorizeAi(userId, projectId, allowedRoles);
 }
 
-async function consumeAiUsage(userId: number, projectId: string) {
-  await strapi.service('api::plan-access.plan-access').consumeAiUsage(userId, projectId, 1);
+async function consumeAiUsage(userId: number, projectId: string, allowedRoles?: readonly string[]) {
+  await strapi.service('api::plan-access.plan-access').consumeAiUsage(userId, projectId, 1, allowedRoles);
 }
 
 function rethrowAiError(error: unknown): never {
@@ -1119,12 +1121,12 @@ function rethrowAiError(error: unknown): never {
     : new errors.ApplicationError('No se pudo completar la solicitud de IA.');
 }
 
-async function runAiAction<T>(userId: number, projectId: string, action: () => Promise<T>) {
-  await ensureAiEnabled(userId, projectId);
+async function runAiAction<T>(userId: number, projectId: string, action: () => Promise<T>, allowedRoles?: readonly string[]) {
+  await ensureAiEnabled(userId, projectId, allowedRoles);
 
   try {
     const result = await action();
-    await consumeAiUsage(userId, projectId);
+    await consumeAiUsage(userId, projectId, allowedRoles);
     return result;
   } catch (error) {
     rethrowAiError(error);
@@ -1479,7 +1481,7 @@ Responde solo con Markdown.`;
     userId: number,
     payload: { projectId: string; input: WireframeBriefInput },
   ) {
-    const project = await authorizeWireframeProject(strapi, userId, payload.projectId, true);
+    const project = await authorizeWireframeProject(strapi, userId, payload.projectId, 'create');
     const input = normalizeWireframeBriefInput({ name: project.name, description: project.description ?? undefined, purpose: project.purpose ?? undefined, coreRequirements: project.coreRequirements ?? [], businessRules: project.businessRules ?? undefined, applicationType: project.applicationType ?? undefined });
     if (project.aiProjectInsights != null && (typeof project.aiProjectInsights !== 'string' || project.aiProjectInsights.length > 20000)) {
       throw new errors.ValidationError('Invalid persisted project analysis.');
@@ -1491,6 +1493,7 @@ Responde solo con Markdown.`;
         async () => (await requestGeminiCompletion(prompt)).trim(),
         async () => (await requestGroqCompletion(prompt)).trim(),
       ),
+      WIREFRAME_CREATE_ROLES,
     );
   },
 
