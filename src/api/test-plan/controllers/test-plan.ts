@@ -5,10 +5,26 @@ import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { keepPresentKeys } from '../../../utils/partial-update';
 import {
+  AVAILABILITY_DATE_WINDOW_DAYS,
+  computeAvailability,
+  parseAvailabilityQuery,
+  type AvailabilityEvent,
+} from '../../../utils/event-availability';
+import {
+  UNKNOWN_PEOPLE_ERROR,
+  findUnknownDirectoryIds,
+  planEventScheduleFields,
+} from '../../../utils/event-people';
+import { addDaysToDate } from '../../../utils/event-time';
+import {
   getAllowedOrganizationDocumentIds,
   getOrganizationDocumentIdFromPayload,
   getUserMemberships,
+  getUserProjectAccessScope,
 } from '../../../utils/tenant';
+
+const AVAILABILITY_PAGE_SIZE = 500;
+const AVAILABILITY_FORBIDDEN = 'You cannot check availability for this project.';
 
 type TestPlanPayload = {
   eventType?:
@@ -34,8 +50,12 @@ type TestPlanPayload = {
   jiraId?: string | null;
   description?: string;
   time?: string | null;
+  endTime?: string | null;
+  timezone?: string | null;
   attendees?: string | null;
   owner?: string | null;
+  attendeeIds?: string[] | null;
+  ownerId?: string | null;
   organization?: unknown;
   project?: unknown;
   sprint?: unknown;
@@ -75,8 +95,12 @@ function normalizeTestPlanData(payload: TestPlanPayload) {
     jiraId: isTestEvent ? payload.jiraId || null : null,
     description: payload.description || '',
     time: payload.time || null,
+    endTime: payload.endTime || null,
+    timezone: payload.timezone || null,
     attendees: payload.attendees || null,
     owner: payload.owner || null,
+    attendeeIds: Array.isArray(payload.attendeeIds) ? payload.attendeeIds : null,
+    ownerId: payload.ownerId || null,
   };
 }
 
@@ -119,9 +143,104 @@ async function resolveOrganizationDocumentId(userId: number, payload: TestPlanPa
   return requestedOrganizationDocumentId ?? allowedOrganizationDocumentIds[0];
 }
 
+// Runs only after the caller is authorized. People that were already saved are not checked
+// again, so deactivating someone later does not block editing the event.
+async function planVerifiedSchedule(
+  payload: TestPlanPayload,
+  existing: Record<string, unknown> | null,
+  organizationDocumentId: string,
+) {
+  const { fields, idsToVerify } = planEventScheduleFields(payload, existing);
+
+  if (idsToVerify.length > 0) {
+    const unknown = await findUnknownDirectoryIds(strapi as any, organizationDocumentId, idsToVerify);
+    if (unknown.length > 0) throw new errors.ValidationError(UNKNOWN_PEOPLE_ERROR);
+  }
+
+  return fields;
+}
+
+async function findOrganizationEventsAround(organizationDocumentId: string, date: string) {
+  const from = addDaysToDate(date, -AVAILABILITY_DATE_WINDOW_DAYS);
+  const to = addDaysToDate(date, AVAILABILITY_DATE_WINDOW_DAYS);
+  const events: AvailabilityEvent[] = [];
+
+  // Batched on purpose: never rely on a default page size.
+  for (let start = 0; ; start += AVAILABILITY_PAGE_SIZE) {
+    const page = (await strapi.documents('api::test-plan.test-plan').findMany({
+      filters: {
+        organization: { documentId: organizationDocumentId },
+        date: { $gte: from, $lte: to },
+        time: { $notNull: true },
+      },
+      fields: ['documentId', 'title', 'eventType', 'date', 'time', 'endTime', 'timezone', 'ownerId', 'attendeeIds'],
+      populate: { project: { fields: ['documentId', 'key', 'name', 'archivedAt'] } },
+      sort: ['id:asc'],
+      start,
+      limit: AVAILABILITY_PAGE_SIZE,
+    } as any)) as unknown as AvailabilityEvent[];
+    events.push(...page);
+    if (page.length < AVAILABILITY_PAGE_SIZE) break;
+  }
+
+  return events;
+}
+
 export default factories.createCoreController('api::test-plan.test-plan', () => ({
   async find(ctx) {
     return findTenantScoped(this, ctx, { contentTypeUid: 'api::test-plan.test-plan', allowedRoles: READ_ROLES });
+  },
+
+  // Authorizes on its own: the route policy only checks for a membership, and Strapi hands
+  // policies a copy of the context.
+  async availability(ctx) {
+    const userId = ctx.state.user?.id;
+
+    if (!userId) {
+      throw new errors.UnauthorizedError('Authentication is required.');
+    }
+
+    const query = parseAvailabilityQuery(ctx.query);
+    const memberships = await getUserMemberships(strapi, userId);
+    const project = await strapi.documents('api::project.project').findOne({
+      documentId: query.project,
+      populate: { organization: true },
+    });
+    const organizationDocumentId: string | undefined = project?.organization?.documentId;
+
+    // A missing project, another organization's project and a role that cannot manage events
+    // all answer the same way.
+    const canManage = Boolean(organizationDocumentId) && memberships.some(membership =>
+      membership.organization?.documentId === organizationDocumentId &&
+      (MANAGE_ROLES as string[]).includes(membership.organizationRole?.code ?? ''));
+    if (!canManage) throw new errors.ForbiddenError(AVAILABILITY_FORBIDDEN);
+
+    const scope = await getUserProjectAccessScope(strapi, userId, memberships);
+    const isRestricted = scope.restrictedOrganizationDocumentIds.includes(organizationDocumentId!) &&
+      !scope.unrestrictedOrganizationDocumentIds.includes(organizationDocumentId!);
+    const allowedProjects = new Set(scope.allowedProjectDocumentIds);
+    if (isRestricted && !allowedProjects.has(query.project)) {
+      throw new errors.ForbiddenError(AVAILABILITY_FORBIDDEN);
+    }
+
+    const unknownPeople = await findUnknownDirectoryIds(strapi as any, organizationDocumentId!, query.people);
+    const knownPeople = query.people.filter(id => !unknownPeople.includes(id));
+    const events = knownPeople.length > 0
+      ? await findOrganizationEventsAround(organizationDocumentId!, query.date)
+      : [];
+
+    ctx.body = {
+      data: {
+        people: computeAvailability({
+          events,
+          people: knownPeople,
+          interval: query.interval,
+          excludeEvent: query.excludeEvent,
+          canSeeProject: projectDocumentId => !isRestricted || (!!projectDocumentId && allowedProjects.has(projectDocumentId)),
+        }),
+        unknownPeople,
+      },
+    };
   },
 
   async create(ctx) {
@@ -141,10 +260,11 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
     const sprintDocumentId = extractRelationDocumentId(payload.sprint);
     const isTestEvent = (payload.eventType || 'test') === 'test';
     const organizationDocumentId = await resolveOrganizationDocumentId(userId, payload);
+    const schedule = await planVerifiedSchedule(payload, null, organizationDocumentId);
 
     const created = await strapi.documents('api::test-plan.test-plan').create({
       data: {
-        ...normalizeTestPlanData(payload),
+        ...normalizeTestPlanData({ ...payload, ...schedule }),
         organization: organizationDocumentId,
         project: projectDocumentId,
         sprint: isTestEvent ? sprintDocumentId : null,
@@ -209,10 +329,12 @@ export default factories.createCoreController('api::test-plan.test-plan', () => 
       organization: payload.organization ?? existing.organization?.documentId,
     });
 
+    const schedule = await planVerifiedSchedule(payload, existing as any, organizationDocumentId);
+
     const updated = await strapi.documents('api::test-plan.test-plan').update({
       documentId,
       data: {
-        ...buildTestPlanUpdateData(payload, (existing as any).eventType),
+        ...buildTestPlanUpdateData({ ...payload, ...schedule }, (existing as any).eventType),
         organization: organizationDocumentId,
         project: projectDocumentId,
         ...(Object.prototype.hasOwnProperty.call(payload, 'sprint') || eventTypeChanged

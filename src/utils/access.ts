@@ -137,6 +137,7 @@ export const EXPOSED_ACTIONS = [
   'api::test-plan.test-plan.create',
   'api::test-plan.test-plan.update',
   'api::test-plan.test-plan.delete',
+  'api::test-plan.test-plan.availability',
   'api::test-run-result.test-run-result.find',
   'api::test-run-result.test-run-result.findOne',
   'api::test-run-result.test-run-result.batchSync',

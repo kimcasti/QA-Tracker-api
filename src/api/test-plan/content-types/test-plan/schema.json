@@ -56,6 +56,18 @@
     "owner": {
       "type": "string"
     },
+    "endTime": {
+      "type": "string"
+    },
+    "timezone": {
+      "type": "string"
+    },
+    "ownerId": {
+      "type": "string"
+    },
+    "attendeeIds": {
+      "type": "json"
+    },
     "organization": {
       "type": "relation",
       "relation": "manyToOne",

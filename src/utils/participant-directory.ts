@@ -1,3 +1,5 @@
+import { errors } from '@strapi/utils';
+
 export type DirectoryMember = {
   id: string;
   username: string;
@@ -9,6 +11,23 @@ export type DirectoryMember = {
   avatarUrl?: string;
   isExternal?: boolean;
 };
+
+const ORGANIZATION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Reads the optional `organization` query parameter. Returns undefined when it is absent
+ * and throws when it is repeated, an object, empty or malformed.
+ */
+export function parseDirectoryOrganization(query: unknown): string | undefined {
+  const source = query && typeof query === 'object' ? (query as Record<string, unknown>) : {};
+  if (!Object.prototype.hasOwnProperty.call(source, 'organization')) return undefined;
+  const value = source.organization;
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !ORGANIZATION_ID_PATTERN.test(value)) {
+    throw new errors.ValidationError('Invalid organization.');
+  }
+  return value;
+}
 
 function normalizeComparableValue(value?: string | null) {
   return (value || '').trim().toLowerCase();

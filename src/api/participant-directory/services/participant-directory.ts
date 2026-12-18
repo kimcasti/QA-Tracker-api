@@ -2,7 +2,7 @@ import { errors } from '@strapi/utils';
 import { mergeDirectoryMembers, type DirectoryMember } from '../../../utils/participant-directory';
 
 export default () => ({
-  async members(userId: number): Promise<DirectoryMember[]> {
+  async members(userId: number, requestedOrganization?: string): Promise<DirectoryMember[]> {
     if (!userId) {
       throw new errors.ForbiddenError('User session is required.');
     }
@@ -24,9 +24,16 @@ export default () => ({
         },
       });
 
-    const organizationDocumentIds = activeMemberships
+    let organizationDocumentIds = activeMemberships
       .map(membership => membership.organization?.documentId)
       .filter(Boolean);
+
+    if (requestedOrganization !== undefined) {
+      if (!organizationDocumentIds.includes(requestedOrganization)) {
+        throw new errors.ForbiddenError('Organization access denied.');
+      }
+      organizationDocumentIds = [requestedOrganization];
+    }
 
     if (!organizationDocumentIds.length) {
       return [];
