@@ -182,6 +182,18 @@ function getGeminiApiKey() {
   return getEnvValue(process.env.GEMINI_API_KEY) || getEnvValue(process.env.VITE_GEMINI_API_KEY);
 }
 
+// Groq corta a 1024 tokens por defecto en los modelos con razonamiento; 4096 se queda dentro del límite de 8K tokens/minuto del plan base.
+const DEFAULT_GROQ_MAX_COMPLETION_TOKENS = 4096;
+
+function getGroqMaxCompletionTokens() {
+  const raw = getEnvValue(process.env.GROQ_MAX_COMPLETION_TOKENS);
+  if (!/^\d+$/.test(raw)) {
+    return DEFAULT_GROQ_MAX_COMPLETION_TOKENS;
+  }
+  const value = Number(raw);
+  return value >= 256 && value <= 65536 ? value : DEFAULT_GROQ_MAX_COMPLETION_TOKENS;
+}
+
 function getGroqApiKey() {
   return getEnvValue(process.env.GROQ_API_KEY) || getEnvValue(process.env.VITE_GROQ_API_KEY);
 }
@@ -243,7 +255,11 @@ function extractJsonPayload<T>(rawText: string): T {
     const jsonEnd = Math.max(lastObject, lastArray);
 
     if (jsonStart >= 0 && jsonEnd > jsonStart) {
-      return JSON.parse(candidate.slice(jsonStart, jsonEnd + 1)) as T;
+      try {
+        return JSON.parse(candidate.slice(jsonStart, jsonEnd + 1)) as T;
+      } catch {
+        throw new Error('AI_PROVIDER_INVALID_JSON');
+      }
     }
 
     throw new Error('AI_PROVIDER_INVALID_JSON');
@@ -1001,10 +1017,14 @@ async function requestGeminiCompletion(prompt: string, responseMimeType?: 'appli
     normalizeGeminiError(payload || new Error(`Gemini request failed with status ${response.status}`));
   }
 
+  if (responseMimeType && payload?.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+    throw new Error('AI_PROVIDER_TRUNCATED');
+  }
+
   return extractGeminiText(payload);
 }
 
-async function requestGroqCompletion(prompt: string, timeoutMs?: number) {
+async function requestGroqCompletion(prompt: string, options: { timeoutMs?: number; json?: boolean } = {}) {
   const apiKey = getGroqApiKey();
 
   if (!apiKey) {
@@ -1020,6 +1040,7 @@ async function requestGroqCompletion(prompt: string, timeoutMs?: number) {
     body: JSON.stringify({
       model: getEnvValue(process.env.GROQ_MODEL) || DEFAULT_GROQ_MODEL,
       temperature: 0.2,
+      max_completion_tokens: getGroqMaxCompletionTokens(),
       messages: [
         {
           role: 'system',
@@ -1032,7 +1053,7 @@ async function requestGroqCompletion(prompt: string, timeoutMs?: number) {
         },
       ],
     }),
-  }, timeoutMs);
+  }, options.timeoutMs);
 
   const payload = (await response.json().catch(() => null)) as any;
 
@@ -1040,6 +1061,10 @@ async function requestGroqCompletion(prompt: string, timeoutMs?: number) {
     const errorMessage =
       payload?.error?.message || `Groq request failed with status ${response.status}`;
     throw new Error(errorMessage);
+  }
+
+  if (options.json && payload?.choices?.[0]?.finish_reason === 'length') {
+    throw new Error('AI_PROVIDER_TRUNCATED');
   }
 
   const text = payload?.choices?.[0]?.message?.content?.trim();
@@ -1117,6 +1142,10 @@ function rethrowAiError(error: unknown): never {
     throw new errors.ApplicationError('La respuesta del proveedor IA no fue válida.');
   }
 
+  if (message === 'AI_PROVIDER_TRUNCATED') {
+    throw new errors.ApplicationError('La respuesta de la IA llegó incompleta. Inténtalo de nuevo.');
+  }
+
   throw error instanceof Error
     ? new errors.ApplicationError(error.message)
     : new errors.ApplicationError('No se pudo completar la solicitud de IA.');
@@ -1139,7 +1168,7 @@ export async function requestAiJson(prompt: string, options: { timeoutMs?: numbe
   try {
     return await withAiFallback<unknown>(
       async () => extractJsonPayload<unknown>(await requestGeminiCompletion(prompt, 'application/json', options.timeoutMs)),
-      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt, options.timeoutMs)),
+      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt, { timeoutMs: options.timeoutMs, json: true })),
     );
   } catch (error) {
     rethrowAiError(error);
