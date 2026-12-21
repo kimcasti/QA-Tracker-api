@@ -7,6 +7,7 @@ import { normalizeGeminiError } from '../../../utils/ai-provider-errors';
 import { WIREFRAME_CREATE_ROLES } from '../../../utils/access';
 
 const GEMINI_MODEL = 'gemini-3.5-flash';
+const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
 const AI_PROVIDER_TIMEOUT_MS = 60_000;
 
@@ -989,7 +990,73 @@ Responde solo en Markdown con estas secciones exactas:
 ## Datos faltantes o validaciones sugeridas`;
 }
 
+// Clasifica el fallo de Gemini para los avisos; devuelve solo la categoría, nunca el texto del error.
+function describeGeminiFailure(error: unknown): 'cuota' | 'saturación' | 'timeout' | 'otro' {
+  const raw: any = (error as any)?.error ?? error;
+  const message = (raw?.message || raw?.error?.message || (error as any)?.message || '')
+    .toString()
+    .toLowerCase();
+
+  if (message === 'ai_provider_timeout') return 'timeout';
+  if (
+    message.includes('quota') ||
+    message.includes('resource_exhausted') ||
+    message.includes('rate limit') ||
+    message.includes('too many requests')
+  ) {
+    return 'cuota';
+  }
+  if (
+    message.includes('high demand') ||
+    message.includes('overloaded') ||
+    message.includes('unavailable') ||
+    message.includes('try again later')
+  ) {
+    return 'saturación';
+  }
+  return 'otro';
+}
+
+// Con timeout no se reintenta para no duplicar la espera, y un problema de clave afecta igual a los dos modelos.
+function shouldRetryWithGeminiFallbackModel(error: unknown) {
+  if (!shouldFallbackToGroq(error)) return false;
+
+  const message = ((error as any)?.message || '').toString().toLowerCase();
+
+  return !(
+    message === 'ai_provider_timeout' ||
+    message === 'gemini_api_key_invalid' ||
+    message === 'gemini_api_key_leaked' ||
+    message.includes('api key not valid') ||
+    message.includes('reported as leaked')
+  );
+}
+
 async function requestGeminiCompletion(prompt: string, responseMimeType?: 'application/json', timeoutMs?: number) {
+  try {
+    return await requestGeminiModelCompletion(GEMINI_MODEL, prompt, responseMimeType, timeoutMs);
+  } catch (error) {
+    if (!shouldRetryWithGeminiFallbackModel(error)) throw error;
+
+    strapi.log.warn(
+      `Gemini principal no disponible (motivo: ${describeGeminiFailure(error)}), probando con el modelo de respaldo de Gemini.`,
+    );
+
+    try {
+      return await requestGeminiModelCompletion(GEMINI_FALLBACK_MODEL, prompt, responseMimeType, timeoutMs);
+    } catch {
+      // Se relanza el error original para que Groq y los mensajes al usuario no cambien.
+      throw error;
+    }
+  }
+}
+
+async function requestGeminiModelCompletion(
+  model: string,
+  prompt: string,
+  responseMimeType?: 'application/json',
+  timeoutMs?: number,
+) {
   const apiKey = getGeminiApiKey();
 
   if (!apiKey) {
@@ -997,7 +1064,7 @@ async function requestGeminiCompletion(prompt: string, responseMimeType?: 'appli
   }
 
   const response = await fetchWithTimeout(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
     {
       method: 'POST',
       headers: {
@@ -1092,7 +1159,7 @@ async function withAiFallback<T>(
       return await geminiRequest();
     } catch (error) {
       if (hasGroq && shouldFallbackToGroq(error)) {
-        strapi.log.warn('Gemini no disponible, usando fallback Groq.');
+        strapi.log.warn(`Gemini no disponible (motivo: ${describeGeminiFailure(error)}), usando fallback Groq.`);
         return groqRequest();
       }
 
