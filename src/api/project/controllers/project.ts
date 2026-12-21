@@ -27,6 +27,7 @@ import {
 } from '../../../utils/tenant';
 
 const WIREFRAME_BRIEF_MAX_LENGTH = 30000;
+const PROJECT_CONTEXT_KEYS = ['purpose', 'coreRequirements', 'businessRules', 'applicationType', 'designSystem'];
 
 type ProjectPayload = {
   name?: string;
@@ -587,6 +588,58 @@ export function createProjectController(input: CreateProjectControllerInput) {
       });
 
       ctx.body = { data: { documentId: updated.documentId, designSystem: (updated as Record<string, unknown>).designSystem ?? null } };
+    },
+
+    // Guarda solo el «Contexto del proyecto» (propósito, requisitos, reglas de negocio, tipo de
+    // aplicación y sistema de diseño), para el rol Designer, que no puede editar el proyecto. Valida
+    // con las mismas reglas que la actualización genérica, rechaza cualquier otra clave y no toca los
+    // hashes de contexto de IA. La política ya descarta un proyecto archivado (PUT).
+    async saveContext(ctx) {
+      await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
+        { contentTypeUid: 'api::project.project', allowedRoles: WIREFRAME_CREATE_ROLES }, { strapi: input.strapi });
+      const userId = ctx.state.user?.id;
+      const documentId = ctx.params.documentId || ctx.params.id;
+
+      if (!userId) {
+        throw new errors.UnauthorizedError('Authentication is required.');
+      }
+
+      if (!documentId) {
+        throw new errors.ValidationError('Project documentId is required.');
+      }
+
+      const data = ctx.request.body?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new errors.ValidationError('Project context data is required.');
+      }
+
+      const keys = Object.keys(data);
+      if (keys.length === 0 || keys.some((key) => !PROJECT_CONTEXT_KEYS.includes(key))) {
+        throw new errors.ValidationError(`Only ${PROJECT_CONTEXT_KEYS.join(', ')} can be saved.`);
+      }
+
+      const update = buildProjectUpdateData(data as ProjectPayload);
+
+      const existing = await input.strapi.documents('api::project.project').findOne({ documentId });
+      if (!existing) {
+        throw new errors.NotFoundError('Project not found.');
+      }
+
+      const updated = (await input.strapi.documents('api::project.project').update({
+        documentId,
+        data: update as Record<string, unknown>,
+      })) as Record<string, unknown>;
+
+      ctx.body = {
+        data: {
+          documentId: updated.documentId,
+          purpose: updated.purpose ?? null,
+          coreRequirements: updated.coreRequirements ?? null,
+          businessRules: updated.businessRules ?? null,
+          applicationType: updated.applicationType ?? null,
+          designSystem: updated.designSystem ?? null,
+        },
+      };
     },
 
     // Archivar es solo lectura reversible: no toca `status` ni borra nada. Es idempotente y el

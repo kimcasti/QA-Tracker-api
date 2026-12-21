@@ -114,7 +114,7 @@ const COLLABORATOR_WRITES: Record<string, string[]> = {
 };
 
 // Rutas con rol en la ruta abiertas SOLO al designer (guardar el brief de wireframes).
-const DESIGNER_ONLY_ROUTES = ['PUT project.saveWireframeBrief', 'PUT project.saveDesignSystem'];
+const DESIGNER_ONLY_ROUTES = ['PUT project.saveWireframeBrief', 'PUT project.saveDesignSystem', 'PUT project.saveContext'];
 
 test('developer and designer appear in exactly the expected role-gated routes', () => {
   for (const role of COLLABORATOR_ROLES) {
