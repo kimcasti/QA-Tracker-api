@@ -116,14 +116,13 @@ test('timeout del principal no prueba Flash-Lite y cae a Groq', async t => {
   assert.deepEqual(calls, ['main', 'groq']);
 });
 
-test('clave inválida en el principal no reintenta con Flash-Lite', async t => {
+test('clave inválida en el principal no reintenta con Flash-Lite y pasa a Groq', async t => {
   fixture(t);
-  const { mock } = mockFetch(t, () => geminiError(400, 'API key not valid. Please pass a valid API key.', 'INVALID_ARGUMENT'));
-  await assert.rejects(requestAiJson('prompt'), (error: Error) => {
-    assert.equal(error.message, 'GEMINI_API_KEY_INVALID');
-    return true;
-  });
-  assert.equal(mock.mock.callCount(), 1);
+  const { calls } = mockFetch(t, kind => (
+    kind === 'groq' ? groqOk('{"ok":"groq"}') : geminiError(400, 'API key not valid. Please pass a valid API key.', 'INVALID_ARGUMENT')
+  ));
+  assert.deepEqual(await requestAiJson('prompt'), { ok: 'groq' });
+  assert.deepEqual(calls, ['main', 'groq']);
 });
 
 test('Flash-Lite con 400 igualmente cae a Groq', async t => {

@@ -11,5 +11,10 @@ export function normalizeGeminiError(error: unknown): never {
     throw new Error('GEMINI_API_KEY_LEAKED');
   }
 
+  // Un 403 genérico (clave bloqueada, referer no permitido) se trata como clave rechazada.
+  if (raw?.code === 403 || raw?.status === 'PERMISSION_DENIED') {
+    throw new Error('GEMINI_API_KEY_INVALID');
+  }
+
   throw error instanceof Error ? error : new Error(message || 'AI_PROVIDER_ERROR');
 }

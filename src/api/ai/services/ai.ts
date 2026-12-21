@@ -213,6 +213,8 @@ function shouldFallbackToGroq(error: unknown) {
 
   return (
     message === 'ai_provider_timeout' ||
+    message === 'gemini_api_key_invalid' ||
+    message === 'gemini_api_key_leaked' ||
     code === 429 ||
     code === 404 ||
     code === 503 ||
@@ -991,13 +993,21 @@ Responde solo en Markdown con estas secciones exactas:
 }
 
 // Clasifica el fallo de Gemini para los avisos; devuelve solo la categoría, nunca el texto del error.
-function describeGeminiFailure(error: unknown): 'cuota' | 'saturación' | 'timeout' | 'otro' {
+function describeGeminiFailure(error: unknown): 'cuota' | 'saturación' | 'timeout' | 'clave' | 'otro' {
   const raw: any = (error as any)?.error ?? error;
   const message = (raw?.message || raw?.error?.message || (error as any)?.message || '')
     .toString()
     .toLowerCase();
 
   if (message === 'ai_provider_timeout') return 'timeout';
+  if (
+    message === 'gemini_api_key_invalid' ||
+    message === 'gemini_api_key_leaked' ||
+    message.includes('api key not valid') ||
+    message.includes('reported as leaked')
+  ) {
+    return 'clave';
+  }
   if (
     message.includes('quota') ||
     message.includes('resource_exhausted') ||
