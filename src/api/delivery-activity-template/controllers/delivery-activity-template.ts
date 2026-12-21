@@ -1,5 +1,5 @@
 import tenantAccess from '../../../policies/tenant-access';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
@@ -124,7 +124,7 @@ export default factories.createCoreController(
 
       await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
 
-        { contentTypeUid: 'api::delivery-activity-template.delivery-activity-template', allowedRoles: MANAGE_ROLES }, { strapi });
+        { contentTypeUid: 'api::delivery-activity-template.delivery-activity-template', allowedRoles: ADMIN_ROLES }, { strapi });
       const userId = ctx.state.user?.id;
 
       if (!userId) {

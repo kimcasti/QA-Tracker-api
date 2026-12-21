@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { MANAGE_ROLES, READ_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 
 export default factories.createCoreRouter(
   'api::delivery-activity-template.delivery-activity-template' as any,
@@ -33,7 +33,7 @@ export default factories.createCoreRouter(
             name: 'global::tenant-access',
             config: {
               contentTypeUid: 'api::delivery-activity-template.delivery-activity-template',
-              allowedRoles: MANAGE_ROLES,
+              allowedRoles: ADMIN_ROLES,
             },
           },
         ],
@@ -44,7 +44,7 @@ export default factories.createCoreRouter(
             name: 'global::tenant-access',
             config: {
               contentTypeUid: 'api::delivery-activity-template.delivery-activity-template',
-              allowedRoles: MANAGE_ROLES,
+              allowedRoles: ADMIN_ROLES,
             },
           },
         ],
@@ -55,7 +55,7 @@ export default factories.createCoreRouter(
             name: 'global::tenant-access',
             config: {
               contentTypeUid: 'api::delivery-activity-template.delivery-activity-template',
-              allowedRoles: MANAGE_ROLES,
+              allowedRoles: ADMIN_ROLES,
             },
           },
         ],
