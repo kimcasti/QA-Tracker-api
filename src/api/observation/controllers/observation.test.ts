@@ -92,24 +92,58 @@ function sourceSetup(rows: any[]) {
   const ctx = (body: any): any => ({ params: { documentId: 'pA' }, request: { body }, set: (k: string, v: string) => { headers[k] = v; } });
   return { calls, headers, ctx, controller: (observationFactory as any)({ strapi }) };
 }
-const row = { documentId: 's1', ingestKey: `qao_${'a1'.repeat(24)}`, createdAt: 'c', recordingEnabled: false };
+const row = { documentId: 's1', ingestKey: `qao_${'a1'.repeat(24)}`, createdAt: 'c', recordingEnabled: false, uatEnabled: false };
 
-test('getSource and updateSource return the same shape, now with recordingEnabled', async () => {
+test('getSource and updateSource return the same shape, with recordingEnabled and uatEnabled', async () => {
   const { controller, ctx, calls } = sourceSetup([row]);
   const got: any = ctx(undefined);
   await controller.getSource(got);
-  assert.deepEqual(got.body, { data: { ingestKey: row.ingestKey, createdAt: 'c', recordingEnabled: false } });
+  assert.deepEqual(got.body, { data: { ingestKey: row.ingestKey, createdAt: 'c', recordingEnabled: false, uatEnabled: false } });
   const put: any = ctx({ data: { recordingEnabled: true, ingestKey: 'evil', project: 'x' } });
   await controller.updateSource(put);
-  assert.deepEqual(put.body, { data: { ingestKey: row.ingestKey, createdAt: 'c', recordingEnabled: true } });
+  assert.deepEqual(put.body, { data: { ingestKey: row.ingestKey, createdAt: 'c', recordingEnabled: true, uatEnabled: false } });
   const update = calls.find(call => call[0] === 'update')[1];
   assert.deepEqual(update, { documentId: 's1', data: { recordingEnabled: true } });
 });
 
-test('updateSource requires a strict boolean and never touches the key', async () => {
+test('getSource without a source answers false for both flags', async () => {
+  const { controller, ctx } = sourceSetup([]);
+  const got: any = ctx(undefined);
+  await controller.getSource(got);
+  assert.deepEqual(got.body, { data: { ingestKey: null, createdAt: null, recordingEnabled: false, uatEnabled: false } });
+});
+
+test('updateSource is partial: each flag alone keeps the other, both together change both', async () => {
+  const on = { ...row, recordingEnabled: true, uatEnabled: false };
+  const a = sourceSetup([on]);
+  const putUat: any = a.ctx({ data: { uatEnabled: true, ingestKey: 'evil', organization: 'x' } });
+  await a.controller.updateSource(putUat);
+  assert.deepEqual(a.calls.find(c => c[0] === 'update')[1], { documentId: 's1', data: { uatEnabled: true } });
+  assert.deepEqual(putUat.body, { data: { ingestKey: row.ingestKey, createdAt: 'c', recordingEnabled: true, uatEnabled: true } });
+  assert.equal(a.headers['Cache-Control'], 'no-store');
+
+  const b = sourceSetup([{ ...row, recordingEnabled: true, uatEnabled: true }]);
+  const putRec: any = b.ctx({ data: { recordingEnabled: false } });
+  await b.controller.updateSource(putRec);
+  assert.deepEqual(b.calls.find(c => c[0] === 'update')[1], { documentId: 's1', data: { recordingEnabled: false } });
+  assert.deepEqual(putRec.body.data, { ingestKey: row.ingestKey, createdAt: 'c', recordingEnabled: false, uatEnabled: true });
+
+  const c = sourceSetup([row]);
+  const putBoth: any = c.ctx({ data: { recordingEnabled: true, uatEnabled: true } });
+  await c.controller.updateSource(putBoth);
+  assert.deepEqual(c.calls.find(x => x[0] === 'update')[1], { documentId: 's1', data: { recordingEnabled: true, uatEnabled: true } });
+  assert.equal(putBoth.body.data.uatEnabled, true);
+});
+
+test('updateSource requires at least one flag and strict booleans, and never touches the key', async () => {
   const { controller, ctx, calls } = sourceSetup([row]);
-  for (const body of [undefined, {}, { data: {} }, { data: { recordingEnabled: 'true' } }, { data: { recordingEnabled: 1 } }, { data: { recordingEnabled: null } }, { data: 'x' }]) {
-    await assert.rejects(() => controller.updateSource(ctx(body)), { name: 'ValidationError' });
+  for (const body of [undefined, {}, { data: {} }, { data: 'x' }, { data: { ingestKey: 'evil' } }]) {
+    await assert.rejects(() => controller.updateSource(ctx(body)), { name: 'ValidationError', message: 'Provide recordingEnabled or uatEnabled.' });
+  }
+  for (const bad of ['true', 1, null]) {
+    await assert.rejects(() => controller.updateSource(ctx({ data: { recordingEnabled: bad } })), { name: 'ValidationError', message: 'recordingEnabled must be a boolean.' });
+    await assert.rejects(() => controller.updateSource(ctx({ data: { uatEnabled: bad } })), { name: 'ValidationError', message: 'uatEnabled must be a boolean.' });
+    await assert.rejects(() => controller.updateSource(ctx({ data: { recordingEnabled: true, uatEnabled: bad } })), { name: 'ValidationError', message: 'uatEnabled must be a boolean.' });
   }
   await assert.rejects(() => controller.updateSource({ ...ctx({ data: { recordingEnabled: true } }), params: { documentId: '../x' } }), { name: 'ValidationError' });
   assert.equal(calls.length, 0);
@@ -134,14 +168,19 @@ test('updateSource is limited by the project tenant policy: a viewer or a foreig
   await tenantAccess(context('pA', {}, 'PUT') as any, policy.config, { strapi: f.strapi });
 });
 
-test('widgetConfig answers only recordingEnabled and requires the verified source', async () => {
+test('widgetConfig answers only recordingEnabled and uatEnabled and requires the verified source', async () => {
   const { controller } = routerSetup();
-  const set = () => {};
-  for (const [stored, expected] of [[true, true], [false, false], [undefined, false]] as const) {
-    const ctx: any = { set, state: { observationSource: { projectDocumentId: 'p', organizationDocumentId: 'o', origin: 'x', recordingEnabled: stored } } };
+  const headers: Record<string, string> = {};
+  const set = (k: string, v: string) => { headers[k] = v; };
+  for (const [stored, expected] of [[true, true], [false, false], [undefined, false], ['true', false]] as const) {
+    const ctx: any = { set, state: { observationSource: { projectDocumentId: 'p', organizationDocumentId: 'o', origin: 'x', recordingEnabled: stored, uatEnabled: stored } } };
     await controller.widgetConfig(ctx);
-    assert.deepEqual(ctx.body, { data: { recordingEnabled: expected } });
+    assert.deepEqual(ctx.body, { data: { recordingEnabled: expected, uatEnabled: expected } });
   }
+  const mixed: any = { set, state: { observationSource: { recordingEnabled: true, uatEnabled: false } } };
+  await controller.widgetConfig(mixed);
+  assert.deepEqual(mixed.body, { data: { recordingEnabled: true, uatEnabled: false } });
+  assert.equal(headers['Cache-Control'], 'no-store');
   await assert.rejects(() => controller.widgetConfig({ set, state: {} }), { name: 'UnauthorizedError' });
 });
 

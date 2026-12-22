@@ -68,6 +68,7 @@ test('schemas: observation and source follow the required shape', () => {
   assert.deepEqual(observation.attributes.result.enum, ['ok', 'observation']);
   assert.deepEqual([observation.attributes.recording.type, observation.attributes.hasRecording.type, observation.attributes.hasRecording.default], ['text', 'boolean', false]);
   assert.deepEqual([source.attributes.recordingEnabled.type, source.attributes.recordingEnabled.default, source.attributes.recordingEnabled.required], ['boolean', false, false]);
+  assert.deepEqual([source.attributes.uatEnabled.type, source.attributes.uatEnabled.default], ['boolean', false]);
   assert.equal(source.attributes.ingestKey.private, true);
   assert.equal(source.attributes.ingestKey.unique, true);
   assert.equal(source.attributes.project.required, true);

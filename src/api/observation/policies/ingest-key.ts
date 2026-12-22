@@ -68,6 +68,7 @@ export function createIngestKeyPolicy(dependencies: Dependencies = defaults()) {
       organizationDocumentId: source.organization.documentId,
       origin: normalizeOrigin(origin),
       recordingEnabled: source.recordingEnabled === true,
+      uatEnabled: source.uatEnabled === true,
     };
     return true;
   };

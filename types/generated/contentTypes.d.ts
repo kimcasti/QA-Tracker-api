@@ -1351,6 +1351,7 @@ export interface ApiObservationSourceObservationSource
     publishedAt: Schema.Attribute.DateTime;
     recordingEnabled: Schema.Attribute.Boolean &
       Schema.Attribute.DefaultTo<false>;
+    uatEnabled: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;

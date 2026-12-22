@@ -40,7 +40,7 @@ test('an allowed origin passes and the verified scope is stored in ctx.state', a
   const { strapi, policy, ctx, queries } = setup();
   const c = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' });
   assert.equal(await policy(c, {}, { strapi }), true);
-  assert.deepEqual(c.state.observationSource, { projectDocumentId: 'p1', organizationDocumentId: 'o1', origin: 'https://app.ejemplo.com', recordingEnabled: false });
+  assert.deepEqual(c.state.observationSource, { projectDocumentId: 'p1', organizationDocumentId: 'o1', origin: 'https://app.ejemplo.com', recordingEnabled: false, uatEnabled: false });
   assert.equal(queries[0][0], 'api::observation-source.observation-source');
 });
 
@@ -58,6 +58,15 @@ test('recordingEnabled in ctx.state is true only when the source stores exactly 
     const c = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' });
     await policy(c, {}, { strapi });
     assert.equal(c.state.observationSource.recordingEnabled, expected);
+  }
+});
+
+test('uatEnabled in ctx.state is true only when the source stores exactly true', async () => {
+  for (const [stored, expected] of [[true, true], [false, false], [undefined, false], [null, false], ['true', false], [1, false]] as const) {
+    const { strapi, policy, ctx } = setup({ project: { documentId: 'p1' }, organization: { documentId: 'o1' }, uatEnabled: stored });
+    const c = ctx({ authorization: `Bearer ${KEY}`, origin: 'https://app.ejemplo.com' });
+    await policy(c, {}, { strapi });
+    assert.equal(c.state.observationSource.uatEnabled, expected);
   }
 });
 

@@ -11,6 +11,7 @@ const sourceShape = (row: any) => ({
   ingestKey: row?.ingestKey ?? null,
   createdAt: row?.createdAt ?? null,
   recordingEnabled: row?.recordingEnabled === true,
+  uatEnabled: row?.uatEnabled === true,
 });
 
 function documentIdParam(ctx: any) {
@@ -92,30 +93,37 @@ export default factories.createCoreController(OBSERVATION_UID as any, () => ({
     ctx.body = { data: sourceShape(row) };
   },
 
-  // Only recordingEnabled can change here; the key is never touched. DECISION: if the project has no
-  // source yet it does NOT create one and answers 400, so the value is never dropped silently.
+  // Only recordingEnabled and/or uatEnabled can change here (partial update); the key is never touched.
+  // DECISION: if the project has no source yet it does NOT create one and answers 400, so the value
+  // is never dropped silently.
   async updateSource(ctx) {
     const projectDocumentId = documentIdParam(ctx);
     const body = ctx.request?.body?.data;
-    const recordingEnabled = body && typeof body === 'object' ? body.recordingEnabled : undefined;
-    if (typeof recordingEnabled !== 'boolean') throw new errors.ValidationError('recordingEnabled must be a boolean.');
+    const input = body && typeof body === 'object' ? body : {};
+    const { recordingEnabled, uatEnabled } = input;
+    if (recordingEnabled === undefined && uatEnabled === undefined) throw new errors.ValidationError('Provide recordingEnabled or uatEnabled.');
+    if (recordingEnabled !== undefined && typeof recordingEnabled !== 'boolean') throw new errors.ValidationError('recordingEnabled must be a boolean.');
+    if (uatEnabled !== undefined && typeof uatEnabled !== 'boolean') throw new errors.ValidationError('uatEnabled must be a boolean.');
+    const changes: Record<string, boolean> = {};
+    if (recordingEnabled !== undefined) changes.recordingEnabled = recordingEnabled;
+    if (uatEnabled !== undefined) changes.uatEnabled = uatEnabled;
     const sources = strapi.documents(OBSERVATION_SOURCE_UID as any);
     let row = await sources.findFirst({
       filters: { project: { documentId: { $eq: projectDocumentId } } },
       sort: ['createdAt:desc'],
     });
     if (!row) throw new errors.ValidationError('Generate the application key before changing its settings.');
-    row = await sources.update({ documentId: row.documentId, data: { recordingEnabled } as any });
+    row = await sources.update({ documentId: row.documentId, data: changes as any });
     ctx.set('Cache-Control', 'no-store');
     ctx.body = { data: sourceShape(row) };
   },
 
-  // Public (ingest-key policy already verified key + Origin): exposes only the recording flag.
+  // Public (ingest-key policy already verified key + Origin): exposes only the recording and UAT flags.
   async widgetConfig(ctx) {
     const source = ctx.state.observationSource;
     if (!source) throw new errors.UnauthorizedError('Invalid ingest key.');
     ctx.set('Cache-Control', 'no-store');
-    ctx.body = { data: { recordingEnabled: source.recordingEnabled === true } };
+    ctx.body = { data: { recordingEnabled: source.recordingEnabled === true, uatEnabled: source.uatEnabled === true } };
   },
 
   // Creates the key, or rotates it: the new row is created first, then older rows are removed,
