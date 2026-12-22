@@ -1,16 +1,19 @@
-import { buildDesignSystemPrompt, type DesignSystem } from './wireframe-design-system';
+import { buildDesignSystemPrompt, buildSketchComponentPrompt, normalizeComponentAnnotation, type DesignSystem } from './wireframe-design-system';
 
 export type SketchBlock =
   | { type: 'heading'; text: string }
   | { type: 'text'; lines: number }
-  | { type: 'field'; label: string; kind: 'text' | 'textarea' | 'select' | 'date' | 'checkbox' | 'radio' | 'file'; required?: boolean }
-  | { type: 'buttons'; items: Array<{ label: string; primary?: boolean }> }
-  | { type: 'table'; columns: string[]; rows: number }
-  | { type: 'list'; items: string[] }
-  | { type: 'cards'; items: string[] }
-  | { type: 'tabs'; items: string[]; active: number }
-  | { type: 'search'; placeholder?: string }
-  | { type: 'alert'; text: string }
+  | { type: 'field'; label: string; kind: 'text' | 'textarea' | 'select' | 'date' | 'checkbox' | 'radio' | 'file'; required?: boolean; component?: string }
+  | { type: 'buttons'; items: Array<{ label: string; primary?: boolean }>; component?: string }
+  | { type: 'table'; columns: string[]; rows: number; pagination?: true; component?: string }
+  | { type: 'list'; items: string[]; component?: string }
+  | { type: 'cards'; items: string[]; component?: string }
+  | { type: 'tabs'; items: string[]; active: number; component?: string }
+  | { type: 'search'; placeholder?: string; component?: string }
+  | { type: 'alert'; text: string; component?: string }
+  | { type: 'breadcrumb'; items: string[]; component?: string }
+  | { type: 'steps'; items: string[]; active: number; component?: string }
+  | { type: 'stats'; items: string[]; component?: string }
   | { type: 'note'; text: string };
 
 export type SketchScreen = {
@@ -18,7 +21,9 @@ export type SketchScreen = {
   title: string;
   module?: string;
   purpose?: string;
-  nav?: { items: string[]; active: number };
+  nav?: { items: string[]; active: number; component?: string };
+  // Pantalla que es un diálogo o un panel lateral sobre otra; no lleva nav.
+  overlay?: { kind: 'modal' | 'drawer'; component?: string };
   blocks: SketchBlock[];
 };
 
@@ -40,25 +45,29 @@ export const MAX_EXPANDED_SCREENS = 20;
 export const MAX_SCREENS_PER_EXPANSION = 4;
 const MAX_NAV_ITEMS = 10;
 const MAX_BLOCKS = 14;
+const ANNOTABLE_BLOCKS: string[] = ['field', 'buttons', 'table', 'list', 'cards', 'tabs', 'search', 'alert', 'breadcrumb', 'steps', 'stats'];
 const FIELD_KINDS = ['text', 'textarea', 'select', 'date', 'checkbox', 'radio', 'file'] as const;
 
-const SCREEN_FIELDS_AND_BLOCKS = `Campos de pantalla: "title" (máx. 60), "module" (opcional, máx. 60), "purpose" (opcional, máx. 200), "nav" (opcional: "items" de 1 a 10 textos de máx. 32, "active" índice), "blocks" (de 1 a 14 bloques).
+const SCREEN_FIELDS_AND_BLOCKS = `Campos de pantalla: "title" (máx. 60), "module" (opcional, máx. 60), "purpose" (opcional, máx. 200), "nav" (opcional: "items" de 1 a 10 textos de máx. 32, "active" índice), "overlay" (opcional: {"kind":"modal"} para un diálogo o {"kind":"drawer"} para un panel lateral que se abre sobre otra pantalla; esas pantallas no llevan "nav"), "blocks" (de 1 a 14 bloques).
 
 Tipos de bloque permitidos (no uses otros):
 - {"type":"heading","text":""} texto máx. 80
 - {"type":"text","lines":2} lines de 1 a 4
 - {"type":"field","label":"","kind":"text","required":true} label máx. 48; kind: text, textarea, select, date, checkbox, radio o file
 - {"type":"buttons","items":[{"label":"","primary":true}]} de 1 a 4 botones, label máx. 28
-- {"type":"table","columns":["",""],"rows":3} de 2 a 6 columnas de máx. 24; rows de 1 a 6
+- {"type":"table","columns":["",""],"rows":3} de 2 a 6 columnas de máx. 24; rows de 1 a 6; "pagination":true opcional
 - {"type":"list","items":[""]} de 1 a 6 ítems de máx. 60
 - {"type":"cards","items":[""]} de 1 a 4 ítems de máx. 32
 - {"type":"tabs","items":["",""],"active":0} de 2 a 5 ítems de máx. 24
 - {"type":"search","placeholder":""} placeholder opcional, máx. 40
 - {"type":"alert","text":""} texto máx. 120
+- {"type":"breadcrumb","items":["",""]} de 2 a 5 ítems de máx. 32; el último es la página actual; como mucho uno por pantalla
+- {"type":"steps","items":["",""],"active":0} de 2 a 6 pasos de máx. 24
+- {"type":"stats","items":[""]} de 1 a 4 rótulos de cifra de máx. 32
 - {"type":"note","text":""} texto máx. 160`;
 
 export function buildSketchSpecPrompt(input: { name: string; brief: string; applicationType?: string; designSystem?: DesignSystem | null }): string {
-  const designBlock = buildDesignSystemPrompt(input.designSystem);
+  const designBlock = [buildDesignSystemPrompt(input.designSystem), buildSketchComponentPrompt(input.designSystem)].filter(Boolean).join('\n\n');
   return `Eres un analista de producto y diseñador UX. Con la información del proyecto, propón bocetos de baja fidelidad (wireframes) de una aplicación web de escritorio.
 
 Responde SOLO con un objeto JSON válido, sin Markdown, sin bloques de código y sin texto fuera del JSON. Forma:
@@ -79,6 +88,10 @@ Reglas:
 - No uses datos personales reales.
 - Lo que no esté sustentado en el brief va en un bloque "note" cuyo texto empiece por "Supuesto:".
 - No inventes integraciones, roles ni permisos.
+- Usa "breadcrumb" como primer bloque en las pantallas interiores (detalle, alta, edición) para mostrar la ruta; no en el acceso ni en el panel principal.
+- Usa "steps" (no "tabs") cuando el flujo tenga etapas en orden, y "stats" (no "cards") para cifras resumen.
+- Pon "pagination": true en las tablas de listados.
+- Usa "overlay" con moderación (como mucho 2 pantallas): confirmaciones, detalle rápido o formularios cortos.
 
 ${SCREEN_FIELDS_AND_BLOCKS}
 
@@ -109,12 +122,13 @@ export function buildSketchExpandPrompt(input: {
   name: string; brief?: string; applicationType?: string; designSystem?: DesignSystem | null;
   source: SketchSpec; request: string; maxNew: number;
 }): string {
-  const designBlock = buildDesignSystemPrompt(input.designSystem);
+  const designBlock = [buildDesignSystemPrompt(input.designSystem), buildSketchComponentPrompt(input.designSystem)].filter(Boolean).join('\n\n');
   const summary = {
     screens: input.source.screens.map(screen => ({
       title: screen.title,
       ...(screen.module ? { module: screen.module } : {}),
       ...(screen.purpose ? { purpose: screen.purpose } : {}),
+      ...(screen.overlay ? { overlay: screen.overlay.kind } : {}),
       blocks: screen.blocks.map(block => block.type),
     })),
     menu: sketchMenu(input.source),
@@ -140,6 +154,10 @@ Reglas:
 - No uses datos personales reales.
 - Lo que no esté sustentado en la información dada va en un bloque "note" cuyo texto empiece por "Supuesto:".
 - No inventes integraciones, roles ni permisos.
+- Usa "breadcrumb" como primer bloque en las pantallas interiores (detalle, alta, edición) para mostrar la ruta; no en el acceso ni en el panel principal.
+- Usa "steps" (no "tabs") cuando el flujo tenga etapas en orden, y "stats" (no "cards") para cifras resumen.
+- Pon "pagination": true en las tablas de listados.
+- Usa "overlay" con moderación (como mucho 2 pantallas): confirmaciones, detalle rápido o formularios cortos.
 
 ${SCREEN_FIELDS_AND_BLOCKS}
 
@@ -182,7 +200,15 @@ function cleanList(value: unknown, maxItems: number, maxLength: number): string[
   return items;
 }
 
-function normalizeBlock(raw: unknown): SketchBlock | null {
+function normalizeBlock(raw: unknown, designSystem: DesignSystem | null): SketchBlock | null {
+  const block = normalizeBlockContent(raw);
+  if (!block || !isObject(raw) || !ANNOTABLE_BLOCKS.includes(block.type)) return block;
+  // La anotación es opcional: si no es válida se omite, nunca se descarta el bloque.
+  const component = normalizeComponentAnnotation(raw.component, designSystem);
+  return component ? { ...block, component } as SketchBlock : block;
+}
+
+function normalizeBlockContent(raw: unknown): SketchBlock | null {
   if (!isObject(raw)) return null;
   switch (raw.type) {
     case 'heading': {
@@ -210,7 +236,7 @@ function normalizeBlock(raw: unknown): SketchBlock | null {
     }
     case 'table': {
       const columns = cleanList(raw.columns, 6, 24);
-      return columns.length >= 2 ? { type: 'table', columns, rows: boundedInt(raw.rows, 1, 6, 3) } : null;
+      return columns.length >= 2 ? { type: 'table', columns, rows: boundedInt(raw.rows, 1, 6, 3), ...(raw.pagination === true ? { pagination: true as const } : {}) } : null;
     }
     case 'list': {
       const items = cleanList(raw.items, 6, 60);
@@ -223,6 +249,20 @@ function normalizeBlock(raw: unknown): SketchBlock | null {
     case 'tabs': {
       const items = cleanList(raw.items, 5, 24);
       return items.length >= 2 ? { type: 'tabs', items, active: boundedInt(raw.active, 0, items.length - 1, 0) } : null;
+    }
+    case 'breadcrumb': {
+      const items = cleanList(raw.items, 5, 32);
+      return items.length >= 2 ? { type: 'breadcrumb', items } : null;
+    }
+    case 'steps': {
+      const items = cleanList(raw.items, 6, 24);
+      // Fuera de rango vuelve al primer paso (tabs, en cambio, lo ajusta al límite).
+      const active = typeof raw.active === 'number' && Number.isInteger(raw.active) && raw.active >= 0 && raw.active < items.length ? raw.active : 0;
+      return items.length >= 2 ? { type: 'steps', items, active } : null;
+    }
+    case 'stats': {
+      const items = cleanList(raw.items, 4, 32);
+      return items.length ? { type: 'stats', items } : null;
     }
     case 'search': {
       const placeholder = cleanText(raw.placeholder, 40);
@@ -238,15 +278,21 @@ function normalizeBlock(raw: unknown): SketchBlock | null {
   }
 }
 
-function normalizeScreen(raw: unknown): Omit<SketchScreen, 'id'> | null {
+function normalizeScreen(raw: unknown, designSystem: DesignSystem | null): Omit<SketchScreen, 'id'> | null {
   if (!isObject(raw)) return null;
   const title = cleanText(raw.title, 60);
   if (!title || !Array.isArray(raw.blocks)) return null;
   const blocks: SketchBlock[] = [];
   let primarySeen = false;
+  let breadcrumbSeen = false;
   for (const candidate of raw.blocks) {
-    const block = normalizeBlock(candidate);
+    const block = normalizeBlock(candidate, designSystem);
     if (!block) continue;
+    // Como mucho un breadcrumb por pantalla: se conserva el primero.
+    if (block.type === 'breadcrumb') {
+      if (breadcrumbSeen) continue;
+      breadcrumbSeen = true;
+    }
     if (block.type === 'buttons') {
       block.items = block.items.map(item => {
         if (!item.primary) return item;
@@ -261,22 +307,29 @@ function normalizeScreen(raw: unknown): Omit<SketchScreen, 'id'> | null {
   if (!blocks.length) return null;
   const module = cleanText(raw.module, 60);
   const purpose = cleanText(raw.purpose, 200);
+  let overlay: SketchScreen['overlay'];
+  if (isObject(raw.overlay) && (raw.overlay.kind === 'modal' || raw.overlay.kind === 'drawer')) {
+    const component = normalizeComponentAnnotation(raw.overlay.component, designSystem);
+    overlay = { kind: raw.overlay.kind, ...(component ? { component } : {}) };
+  }
   let nav: SketchScreen['nav'];
-  if (isObject(raw.nav)) {
+  // Una pantalla superpuesta no lleva menú.
+  if (!overlay && isObject(raw.nav)) {
     const items = cleanList(raw.nav.items, 10, 32);
     if (items.length) {
       const active = typeof raw.nav.active === 'number' && Number.isInteger(raw.nav.active) && raw.nav.active >= 0 && raw.nav.active < items.length ? raw.nav.active : -1;
-      nav = { items, active };
+      const component = normalizeComponentAnnotation(raw.nav.component, designSystem);
+      nav = { items, active, ...(component ? { component } : {}) };
     }
   }
-  return { title, ...(module ? { module } : {}), ...(purpose ? { purpose } : {}), ...(nav ? { nav } : {}), blocks };
+  return { title, ...(module ? { module } : {}), ...(purpose ? { purpose } : {}), ...(nav ? { nav } : {}), ...(overlay ? { overlay } : {}), blocks };
 }
 
-export function normalizeSketchSpec(value: unknown, maxScreens: number = MAX_SCREENS): SketchSpec {
+export function normalizeSketchSpec(value: unknown, maxScreens: number = MAX_SCREENS, designSystem: DesignSystem | null = null): SketchSpec {
   if (!isObject(value) || !Array.isArray(value.screens)) throw new Error('SKETCH_SPEC_INVALID');
   const screens: SketchScreen[] = [];
   for (const candidate of value.screens) {
-    const screen = normalizeScreen(candidate);
+    const screen = normalizeScreen(candidate, designSystem);
     if (!screen) continue;
     screens.push({ id: `s${screens.length + 1}`, ...screen });
     if (screens.length >= maxScreens) break;
@@ -304,7 +357,7 @@ export function mergeSketchExpansion(source: SketchSpec, added: SketchSpec, requ
     if (!menu || !screen.nav) return screen;
     const current = screen.nav.active >= 0 ? screen.nav.items[screen.nav.active] : undefined;
     const active = current === undefined ? -1 : menu.findIndex(item => navKey(item) === navKey(current));
-    return { ...screen, nav: { items: [...menu], active } };
+    return { ...screen, nav: { items: [...menu], active, ...(screen.nav.component ? { component: screen.nav.component } : {}) } };
   };
   const screens = [...source.screens, ...added.screens].map((screen, index) => ({ ...withMenu(screen), id: `s${index + 1}` }) as SketchScreen);
   // Conserva el orden de claves de lo existente (id primero).

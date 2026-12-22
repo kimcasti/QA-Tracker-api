@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { errors } from '@strapi/utils';
-import { buildDesignSystemPrompt, designSystemLabel, normalizeDesignSystem, readStoredDesignSystem } from './wireframe-design-system';
+import { buildDesignSystemPrompt, buildSketchComponentPrompt, designSystemLabel, normalizeComponentAnnotation, normalizeDesignSystem, readStoredDesignSystem, type DesignSystem } from './wireframe-design-system';
 
 const INVALID = 'Configuración del sistema de diseño no válida.';
 const VERSION = 'La versión de la librería no es válida.';
@@ -84,4 +84,84 @@ test('el bloque de prompt: vacío sin librería; con ella, instrucciones complet
   assert.match(custom, /"Mi \\"UI\\""/);
   assert.match(custom, /componentes genéricos básicos/);
   assert.doesNotMatch(custom, /Equivalencias de componentes/);
+});
+
+test('versión con punto o espacios finales se limpia; si queda vacía es null', () => {
+  assert.equal(normalizeDesignSystem({ library: 'antd', version: '6.6.5.' })!.version, '6.6.5');
+  assert.equal(normalizeDesignSystem({ library: 'antd', version: ' 6.6.5.. ' })!.version, '6.6.5');
+  assert.equal(normalizeDesignSystem({ library: 'antd', version: '5.x' })!.version, '5.x');
+  assert.equal(readStoredDesignSystem({ library: 'antd', version: '6.6.5.' })!.version, '6.6.5');
+});
+
+const ANTD: DesignSystem = { library: 'antd', version: null, customLibrary: null };
+const CUSTOM_DS: DesignSystem = { library: 'custom', version: null, customLibrary: 'Interna' };
+
+test('normalizeComponentAnnotation: sin librería o valor no string es undefined', () => {
+  assert.equal(normalizeComponentAnnotation('Table', null), undefined);
+  assert.equal(normalizeComponentAnnotation('Table', undefined), undefined);
+  assert.equal(normalizeComponentAnnotation(5, ANTD), undefined);
+  assert.equal(normalizeComponentAnnotation(undefined, ANTD), undefined);
+});
+
+test('normalizeComponentAnnotation: forma canónica, fuera de lista, máximo de nombres, longitud y repetidos', () => {
+  assert.equal(normalizeComponentAnnotation('table', ANTD), 'Table');
+  assert.equal(normalizeComponentAnnotation(' input.textarea ', ANTD), 'Input.TextArea');
+  assert.equal(normalizeComponentAnnotation('form.item+datepicker', ANTD), 'Form.Item + DatePicker');
+  assert.equal(normalizeComponentAnnotation('Table + Inventado', ANTD), undefined);
+  assert.equal(normalizeComponentAnnotation('Table + Card + Tag + Badge', ANTD), undefined);
+  assert.equal(normalizeComponentAnnotation('Table + Card + Tag', ANTD), 'Table + Card + Tag');
+  assert.equal(normalizeComponentAnnotation(' + ', ANTD), undefined);
+  assert.equal(normalizeComponentAnnotation('DatePicker.RangePicker + Upload.Dragger + Checkbox.Group', ANTD), undefined);
+  assert.equal(normalizeComponentAnnotation('Table + table + Card', ANTD), 'Table + Card');
+  assert.equal(normalizeComponentAnnotation('select', { library: 'mui', version: null, customLibrary: null }), 'Select');
+  assert.equal(normalizeComponentAnnotation('inputgroup + input', { library: 'chakra', version: null, customLibrary: null }), 'InputGroup + Input');
+});
+
+test('normalizeComponentAnnotation: custom valida solo el formato', () => {
+  assert.equal(normalizeComponentAnnotation('MiTabla + Filtro', CUSTOM_DS), 'MiTabla + Filtro');
+  for (const bad of ['<script>', 'Mi Tabla', 'Mi"Tabla', "Mi'Tabla", '1Tabla', 'A'.repeat(31)]) assert.equal(normalizeComponentAnnotation(bad, CUSTOM_DS), undefined);
+  assert.equal(normalizeComponentAnnotation('A'.repeat(20) + ' + ' + 'B'.repeat(20), CUSTOM_DS), undefined);
+});
+
+test('buildSketchComponentPrompt: vacío sin librería; con antd lista los componentes; custom usa su línea', () => {
+  assert.equal(buildSketchComponentPrompt(null), '');
+  assert.equal(buildSketchComponentPrompt(undefined), '');
+  const antd = buildSketchComponentPrompt(ANTD);
+  assert.match(antd, /^ANOTACIÓN DE COMPONENTES\n/);
+  assert.match(antd, /Usa solo nombres de esta lista, escritos igual; cualquier otro se descarta: Button, Divider,[\s\S]*Spin\./);
+  assert.match(antd, /"Form\.Item \+ DatePicker"/);
+  assert.match(antd, /"component":"Layout\.Sider \+ Menu"/);
+  const custom = buildSketchComponentPrompt(CUSTOM_DS);
+  assert.match(custom, /Usa solo nombres de componentes que conozcas con certeza de esta librería\./);
+  assert.match(custom, /"component":"NombreDelComponente"/);
+  assert.doesNotMatch(custom, /esta lista/);
+  assert.doesNotMatch(buildDesignSystemPrompt(ANTD), /ANOTACIÓN DE COMPONENTES/);
+});
+
+test('normalizeComponentAnnotation: custom admite guiones internos pero no al inicio; antd sigue con su lista', () => {
+  assert.equal(normalizeComponentAnnotation('v-data-table', CUSTOM_DS), 'v-data-table');
+  assert.equal(normalizeComponentAnnotation('mat-form-field + mat-select', CUSTOM_DS), 'mat-form-field + mat-select');
+  for (const bad of ['-tabla', '<script>', 'mat table', 'mat"table', "mat'table"]) assert.equal(normalizeComponentAnnotation(bad, CUSTOM_DS), undefined);
+  assert.equal(normalizeComponentAnnotation('v-data-table', ANTD), undefined);
+});
+
+test('catálogos: los componentes de la fase 2 pasan la anotación en su librería', () => {
+  const lists: Record<string, string[]> = {
+    antd: ['Breadcrumb', 'Steps', 'Statistic', 'Pagination', 'Modal', 'Drawer'],
+    mui: ['Breadcrumbs', 'Stepper', 'Step', 'StepLabel', 'Pagination', 'TablePagination', 'Dialog', 'Drawer'],
+    chakra: ['Breadcrumb', 'Steps', 'Stat', 'Pagination', 'Dialog', 'Drawer'],
+  };
+  for (const [library, names] of Object.entries(lists)) {
+    for (const name of names) assert.equal(normalizeComponentAnnotation(name.toLowerCase(), { library, version: null, customLibrary: null } as DesignSystem), name);
+  }
+});
+
+test('buildSketchComponentPrompt: nombra los tipos nuevos y el overlay', () => {
+  for (const library of ['antd', 'mui', 'chakra', 'custom'] as const) {
+    const prompt = buildSketchComponentPrompt({ library, version: null, customLibrary: library === 'custom' ? 'X' : null });
+    assert.match(prompt, /tabs, search, alert, breadcrumb, steps y stats añade "component"/);
+    assert.match(prompt, /En "overlay" añade también "component"/);
+  }
+  assert.match(buildSketchComponentPrompt({ library: 'antd', version: null, customLibrary: null }), /"component":"Breadcrumb"[\s\S]*\{"kind":"modal","component":"Modal"\}/);
+  assert.match(buildSketchComponentPrompt({ library: 'mui', version: null, customLibrary: null }), /"component":"Breadcrumbs"[\s\S]*"component":"Dialog"/);
 });

@@ -164,3 +164,25 @@ test('sin Groq y respaldo también sin cuota: se relanza el error original del p
   });
   assert.equal(mock.mock.callCount(), 2);
 });
+
+test('groqReasoningEffort low añade reasoning_effort solo con un modelo gpt-oss', async t => {
+  const previousModel = process.env.GROQ_MODEL;
+  t.after(() => { if (previousModel === undefined) delete process.env.GROQ_MODEL; else process.env.GROQ_MODEL = previousModel; });
+  const groqBody = async (model: string | undefined, options: { groqReasoningEffort?: 'low' }) => {
+    fixture(t);
+    if (model === undefined) delete process.env.GROQ_MODEL; else process.env.GROQ_MODEL = model;
+    let body: any;
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      if (!String(url).includes('groq')) return quota();
+      body = JSON.parse(String(init.body));
+      return groqOk('{"ok":"groq"}');
+    });
+    assert.deepEqual(await requestAiJson('prompt', options), { ok: 'groq' });
+    t.mock.restoreAll();
+    return body;
+  };
+  assert.equal((await groqBody(undefined, { groqReasoningEffort: 'low' })).reasoning_effort, 'low');
+  assert.equal((await groqBody('openai/gpt-oss-120b', { groqReasoningEffort: 'low' })).reasoning_effort, 'low');
+  assert.equal('reasoning_effort' in await groqBody(undefined, {}), false);
+  assert.equal('reasoning_effort' in await groqBody('llama-3.3-70b-versatile', { groqReasoningEffort: 'low' }), false);
+});

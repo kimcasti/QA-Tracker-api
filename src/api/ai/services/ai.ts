@@ -1101,13 +1101,16 @@ async function requestGeminiModelCompletion(
   return extractGeminiText(payload);
 }
 
-async function requestGroqCompletion(prompt: string, options: { timeoutMs?: number; json?: boolean } = {}) {
+async function requestGroqCompletion(prompt: string, options: { timeoutMs?: number; json?: boolean; reasoningEffort?: 'low' } = {}) {
   const apiKey = getGroqApiKey();
 
   if (!apiKey) {
     throw new Error('GROQ_API_KEY_MISSING');
   }
 
+  const model = getEnvValue(process.env.GROQ_MODEL) || DEFAULT_GROQ_MODEL;
+  // Solo los modelos gpt-oss aceptan reasoning_effort; en otros Groq rechaza la petición.
+  const reasoning = options.reasoningEffort && model.startsWith('openai/gpt-oss') ? { reasoning_effort: options.reasoningEffort } : {};
   const response = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -1115,9 +1118,10 @@ async function requestGroqCompletion(prompt: string, options: { timeoutMs?: numb
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: getEnvValue(process.env.GROQ_MODEL) || DEFAULT_GROQ_MODEL,
+      model,
       temperature: 0.2,
       max_completion_tokens: getGroqMaxCompletionTokens(),
+      ...reasoning,
       messages: [
         {
           role: 'system',
@@ -1241,11 +1245,11 @@ async function runAiAction<T>(userId: number, projectId: string, action: () => P
 }
 
 // Solicita un JSON a la IA (Gemini con respaldo Groq). No autoriza ni cobra: lo hace quien la llama.
-export async function requestAiJson(prompt: string, options: { timeoutMs?: number } = {}): Promise<unknown> {
+export async function requestAiJson(prompt: string, options: { timeoutMs?: number; groqReasoningEffort?: 'low' } = {}): Promise<unknown> {
   try {
     return await withAiFallback<unknown>(
       async () => extractJsonPayload<unknown>(await requestGeminiCompletion(prompt, 'application/json', options.timeoutMs)),
-      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt, { timeoutMs: options.timeoutMs, json: true })),
+      async () => extractJsonPayload<unknown>(await requestGroqCompletion(prompt, { timeoutMs: options.timeoutMs, json: true, reasoningEffort: options.groqReasoningEffort })),
     );
   } catch (error) {
     rethrowAiError(error);

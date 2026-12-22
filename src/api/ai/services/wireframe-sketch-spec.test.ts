@@ -232,3 +232,156 @@ test('normalizeSketchSpec admite un tope de pantallas y descarta expansion', () 
   assert.equal(normalizeSketchSpec({ screens }, 20).screens.length, 15);
   assert.equal('expansion' in normalizeSketchSpec({ screens, expansion: { a: 1 } }), false);
 });
+
+import { mergeSketchExpansion } from './wireframe-sketch-spec';
+
+const ANTD_DS = { library: 'antd' as const, version: null, customLibrary: null };
+const annotatedScreen = () => ({
+  title: 'Reservas',
+  nav: { items: ['Inicio', 'Reservas'], active: 1, component: 'layout.sider + menu' },
+  blocks: [
+    { type: 'heading', text: 'Reservas', component: 'Typography' },
+    { type: 'text', lines: 2, component: 'Table' },
+    { type: 'note', text: 'Supuesto: x', component: 'Alert' },
+    { type: 'search', placeholder: 'Buscar', component: 'input.search' },
+    { type: 'table', columns: ['A', 'B'], rows: 2, component: 'Inventado' },
+    { type: 'field', label: 'Fecha', kind: 'date', component: 'form.item + datepicker' },
+  ],
+});
+
+test('normalizeSketchSpec: conserva component válido en bloque y nav con librería, como última clave', () => {
+  const [screen] = normalizeSketchSpec({ screens: [annotatedScreen()] }, 12, ANTD_DS).screens;
+  assert.equal(screen.nav!.component, 'Layout.Sider + Menu');
+  assert.deepEqual(screen.blocks[3], { type: 'search', placeholder: 'Buscar', component: 'Input.Search' });
+  assert.deepEqual(Object.keys(screen.blocks[5]).at(-1), 'component');
+  assert.equal((screen.blocks[5] as any).component, 'Form.Item + DatePicker');
+});
+
+test('normalizeSketchSpec: component inválido no elimina el bloque; heading, text y note no lo llevan', () => {
+  const [screen] = normalizeSketchSpec({ screens: [annotatedScreen()] }, 12, ANTD_DS).screens;
+  assert.equal(screen.blocks.length, 6);
+  assert.deepEqual(screen.blocks[4], { type: 'table', columns: ['A', 'B'], rows: 2 });
+  for (const index of [0, 1, 2]) assert.equal('component' in screen.blocks[index], false);
+});
+
+test('normalizeSketchSpec: sin librería nunca aparece component', () => {
+  for (const spec of [normalizeSketchSpec({ screens: [annotatedScreen()] }), normalizeSketchSpec({ screens: [annotatedScreen()] }, 12, null)]) {
+    assert.equal(JSON.stringify(spec).includes('component'), false);
+  }
+});
+
+test('mergeSketchExpansion conserva nav.component de cada pantalla', () => {
+  const source = normalizeSketchSpec({ screens: [annotatedScreen()] }, 12, ANTD_DS);
+  const added = normalizeSketchSpec({ screens: [{ ...annotatedScreen(), title: 'Pagos', nav: { items: ['Inicio', 'Pagos'], active: 1, component: 'Menu' } }] }, 4, ANTD_DS);
+  const merged = mergeSketchExpansion(source, added, 'pagos');
+  assert.equal(merged.screens[0].nav!.component, 'Layout.Sider + Menu');
+  assert.equal(merged.screens[1].nav!.component, 'Menu');
+  assert.deepEqual(merged.screens[1].nav!.items, ['Inicio', 'Reservas', 'Pagos']);
+  assert.equal(merged.screens[0].blocks[3] && (merged.screens[0].blocks[3] as any).component, 'Input.Search');
+});
+
+test('prompts de bocetos: la anotación de componentes solo aparece con librería y después del sistema de diseño', () => {
+  const source = normalizeSketchSpec({ screens: [validScreen()] });
+  const base = { name: 'P', brief: 'b' };
+  assert.doesNotMatch(buildSketchSpecPrompt(base), /ANOTACIÓN DE COMPONENTES/);
+  assert.doesNotMatch(buildSketchExpandPrompt({ ...base, source, request: 'abc', maxNew: 2 }), /ANOTACIÓN DE COMPONENTES/);
+  for (const prompt of [
+    buildSketchSpecPrompt({ ...base, designSystem: ANTD_DS }),
+    buildSketchExpandPrompt({ ...base, designSystem: ANTD_DS, source, request: 'abc', maxNew: 2 }),
+  ]) {
+    const design = prompt.indexOf('SISTEMA DE DISEÑO DE REFERENCIA');
+    const annotation = prompt.indexOf('ANOTACIÓN DE COMPONENTES');
+    assert.ok(design >= 0 && annotation > design);
+    assert.ok(annotation < prompt.indexOf('Proyecto: P'));
+  }
+});
+
+const phase2Screen = (blocks: unknown[], extra: Record<string, unknown> = {}) => ({ title: 'Detalle', blocks, ...extra });
+const phase2 = (blocks: unknown[], ds: typeof ANTD_DS | null = null) => normalizeSketchSpec({ screens: [phase2Screen(blocks)] }, 12, ds).screens[0].blocks;
+
+test('bloques nuevos: breadcrumb, steps y stats válidos, límites e inválidos', () => {
+  const long = 'x'.repeat(40);
+  const blocks = phase2([
+    { type: 'breadcrumb', items: ['A', 'B', 'C', 'D', 'E', 'F', long] },
+    { type: 'steps', items: ['1', '2', '3', '4', '5', '6', '7', long], active: 9 },
+    { type: 'stats', items: ['a', 'b', 'c', 'd', 'e', long] },
+    { type: 'steps', items: ['solo'] },
+    { type: 'stats', items: [] },
+  ]);
+  assert.deepEqual(blocks[0], { type: 'breadcrumb', items: ['A', 'B', 'C', 'D', 'E'] });
+  assert.deepEqual(blocks[1], { type: 'steps', items: ['1', '2', '3', '4', '5', '6'], active: 0 });
+  assert.deepEqual(blocks[2], { type: 'stats', items: ['a', 'b', 'c', 'd'] });
+  assert.equal(blocks.length, 3);
+  assert.equal((phase2([{ type: 'breadcrumb', items: [long, 'B'] }])[0] as any).items[0].length, 32);
+  assert.equal((phase2([{ type: 'steps', items: [long, 'B'] }])[0] as any).items[0].length, 24);
+  assert.equal((phase2([{ type: 'steps', items: ['a', 'b', 'c'], active: 2 }])[0] as any).active, 2);
+  assert.deepEqual(phase2([{ type: 'breadcrumb', items: ['solo'] }, { type: 'text', lines: 1 }]), [{ type: 'text', lines: 1 }]);
+});
+
+test('breadcrumb: solo se conserva el primero por pantalla', () => {
+  const blocks = phase2([
+    { type: 'breadcrumb', items: ['A', 'B'] }, { type: 'breadcrumb', items: ['C', 'D'] }, { type: 'text', lines: 1 },
+  ]);
+  assert.equal(blocks.length, 2);
+  assert.deepEqual((blocks[0] as any).items, ['A', 'B']);
+});
+
+test('table.pagination solo con true; component sigue siendo la última clave', () => {
+  const table = (pagination: unknown) => phase2([{ type: 'table', columns: ['A', 'B'], rows: 2, pagination, component: 'table' }], ANTD_DS)[0];
+  assert.deepEqual(Object.keys(table(true)), ['type', 'columns', 'rows', 'pagination', 'component']);
+  for (const value of ['true', 1, false, undefined]) assert.equal('pagination' in table(value), false);
+});
+
+test('bloques nuevos: component validado, última clave, descartado sin librería', () => {
+  const raw = [
+    { type: 'breadcrumb', items: ['A', 'B'], component: 'breadcrumb' },
+    { type: 'steps', items: ['A', 'B'], active: 1, component: 'Steps' },
+    { type: 'stats', items: ['A'], component: 'statistic' },
+  ];
+  const withLibrary = phase2(raw, ANTD_DS);
+  assert.deepEqual(withLibrary.map(block => (block as any).component), ['Breadcrumb', 'Steps', 'Statistic']);
+  for (const block of withLibrary) assert.equal(Object.keys(block).at(-1), 'component');
+  assert.equal(JSON.stringify(phase2(raw)).includes('component'), false);
+  assert.equal('component' in phase2([{ type: 'stats', items: ['A'], component: 'Inventado' }], ANTD_DS)[0], false);
+});
+
+test('overlay: modal y drawer válidos, kind desconocido ignora el overlay, y quita el nav', () => {
+  const screen = (overlay: unknown) => normalizeSketchSpec({
+    screens: [phase2Screen([{ type: 'text', lines: 1 }], { overlay, nav: { items: ['Inicio'], active: 0 } })],
+  }, 12, ANTD_DS).screens[0];
+  assert.deepEqual(screen({ kind: 'modal' }).overlay, { kind: 'modal' });
+  assert.equal('nav' in screen({ kind: 'drawer' }), false);
+  assert.deepEqual(screen({ kind: 'drawer', component: 'drawer' }).overlay, { kind: 'drawer', component: 'Drawer' });
+  assert.deepEqual(screen({ kind: 'modal', component: 'Inventado' }).overlay, { kind: 'modal' });
+  for (const bad of [{ kind: 'popup' }, 'modal', null, [], { kind: 'Modal' }]) {
+    const result = screen(bad);
+    assert.equal('overlay' in result, false);
+    assert.deepEqual(result.nav, { items: ['Inicio'], active: 0 });
+  }
+  const noLibrary = normalizeSketchSpec({ screens: [phase2Screen([{ type: 'text', lines: 1 }], { overlay: { kind: 'modal', component: 'Modal' } })] }).screens[0];
+  assert.deepEqual(noLibrary.overlay, { kind: 'modal' });
+});
+
+test('mergeSketchExpansion conserva overlay de la fuente y de las pantallas nuevas', () => {
+  const overlay = { kind: 'modal', component: 'Modal' };
+  const source = normalizeSketchSpec({ screens: [annotatedScreen(), phase2Screen([{ type: 'text', lines: 1 }], { overlay })] }, 12, ANTD_DS);
+  const added = normalizeSketchSpec({ screens: [phase2Screen([{ type: 'text', lines: 1 }], { overlay: { kind: 'drawer' } })] }, 4, ANTD_DS);
+  const merged = mergeSketchExpansion(source, added, 'x');
+  assert.deepEqual(merged.screens[1].overlay, overlay);
+  assert.deepEqual(merged.screens[2].overlay, { kind: 'drawer' });
+});
+
+test('prompts: tipos nuevos, reglas y overlay en el resumen de la fuente', () => {
+  const source = normalizeSketchSpec({ screens: [validScreen(), phase2Screen([{ type: 'text', lines: 1 }], { overlay: { kind: 'drawer' } })] });
+  const prompts = [
+    buildSketchSpecPrompt({ name: 'P', brief: 'b' }),
+    buildSketchExpandPrompt({ name: 'P', source, request: 'abc', maxNew: 2 }),
+  ];
+  for (const prompt of prompts) {
+    for (const text of ['"type":"breadcrumb"', '"type":"steps"', '"type":"stats"', '"pagination":true', '"overlay" (opcional', 'Usa "breadcrumb" como primer bloque', 'Usa "steps" (no "tabs")', 'Pon "pagination": true', 'Usa "overlay" con moderación']) {
+      assert.ok(prompt.includes(text), text);
+    }
+    assert.doesNotMatch(prompt, /ANOTACIÓN DE COMPONENTES/);
+  }
+  assert.ok(prompts[1].includes('"overlay":"drawer"'));
+});

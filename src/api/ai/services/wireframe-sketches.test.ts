@@ -13,7 +13,7 @@ const goodRaw = () => ({ screens: [{ title: 'Login', blocks: [{ type: 'buttons',
 function fixture() {
   const f = {
     role: 'owner', events: [] as string[], aiCalls: 0, charges: 0, rows: [] as any[], creates: 0, failCreateAfterInsert: false,
-    raw: goodRaw() as unknown, prompts: [] as string[],
+    raw: goodRaw() as unknown, prompts: [] as string[], aiOptions: [] as any[],
     project: { id: 1, documentId: 'project1', name: 'Reservas', aiWireframeBrief: 'Una reserva con aprobación', organization: { id: 2, documentId: 'org1' } } as any,
   };
   const authorize = createTenantAccessPolicy({
@@ -57,7 +57,7 @@ function fixture() {
       };
     },
   };
-  const requestJson = async (prompt: string) => { f.events.push('ai'); f.aiCalls++; f.prompts.push(prompt); await new Promise(resolve => setTimeout(resolve, 5)); return f.raw; };
+  const requestJson = async (prompt: string, aiOptions?: any) => { f.events.push('ai'); f.aiCalls++; f.prompts.push(prompt); f.aiOptions.push(aiOptions); await new Promise(resolve => setTimeout(resolve, 5)); return f.raw; };
   return { f, options: { strapi, authorize, requestJson } };
 }
 const input = (id = requestId) => ({ projectId: 'project1', requestId: id });
@@ -757,4 +757,66 @@ test('ampliar: el designer amplía un boceto y el developer recibe 403 sin llama
   assert.equal(developer.f.aiCalls, 0);
   assert.equal(developer.f.charges, 0);
   assert.equal(developer.f.rows.length, 1);
+});
+
+test('con librería: los bloques anotados se devuelven, se guardan y list los devuelve; la IA no salta la lista blanca', async () => {
+  const { f, options } = fixture();
+  f.raw = { screens: [{ title: 'Login', nav: { items: ['Inicio'], active: 0, component: 'layout.sider + menu' }, blocks: [
+    { type: 'table', columns: ['A', 'B'], rows: 2, component: 'table' },
+    { type: 'buttons', items: [{ label: 'Entrar', primary: true }], component: '<script>' },
+  ] }] };
+  const service = createWireframeSketchesService(options);
+  const created = await service.generate(7, { ...input(), designSystem: { library: 'antd', version: null } });
+  assert.match(f.prompts[0], /ANOTACIÓN DE COMPONENTES/);
+  const check = (spec: any) => {
+    assert.equal(spec.screens[0].nav.component, 'Layout.Sider + Menu');
+    assert.equal(spec.screens[0].blocks[0].component, 'Table');
+    assert.equal('component' in spec.screens[0].blocks[1], false);
+  };
+  check(created.spec);
+  check(f.rows[0].spec);
+  check((await service.list(7, 'project1')).versions[0].spec);
+});
+
+test('sin librería: no hay component aunque la IA lo envíe', async () => {
+  const { f, options } = fixture();
+  f.raw = { screens: [{ title: 'Login', nav: { items: ['Inicio'], active: 0, component: 'Menu' }, blocks: [{ type: 'table', columns: ['A', 'B'], rows: 2, component: 'Table' }] }] };
+  const service = createWireframeSketchesService(options);
+  const created = await service.generate(7, input());
+  assert.doesNotMatch(f.prompts[0], /ANOTACIÓN DE COMPONENTES/);
+  assert.equal(JSON.stringify(created.spec).includes('component'), false);
+  assert.equal(JSON.stringify(f.rows[0].spec).includes('component'), false);
+  assert.equal(JSON.stringify((await service.list(7, 'project1')).versions).includes('component'), false);
+});
+
+test('la llamada a la IA indica annotated solo cuando hay librería', async () => {
+  const withLibrary = fixture();
+  await createWireframeSketchesService(withLibrary.options).generate(7, { ...input(), designSystem: { library: 'antd', version: null } });
+  assert.deepEqual(withLibrary.f.aiOptions, [{ annotated: true }]);
+  const without = fixture();
+  await createWireframeSketchesService(without.options).generate(7, input());
+  assert.deepEqual(without.f.aiOptions, [{ annotated: false }]);
+});
+
+test('fase 2: overlay, pagination y bloques nuevos se guardan y se leen de nuevo', async () => {
+  const { f, options } = fixture();
+  f.raw = { screens: [
+    { title: 'Listado', nav: { items: ['Inicio'], active: 0 }, blocks: [
+      { type: 'breadcrumb', items: ['Inicio', 'Listado'], component: 'Breadcrumb' },
+      { type: 'stats', items: ['Total'] },
+      { type: 'table', columns: ['A', 'B'], rows: 2, pagination: true, component: 'Table' },
+    ] },
+    { title: 'Confirmar', overlay: { kind: 'modal', component: 'Modal' }, nav: { items: ['Inicio'], active: 0 }, blocks: [{ type: 'steps', items: ['Uno', 'Dos'], active: 1 }] },
+  ] };
+  const service = createWireframeSketchesService(options);
+  const created = await service.generate(7, { ...input(), designSystem: { library: 'antd', version: null } });
+  const check = (spec: any) => {
+    assert.equal(spec.screens[0].blocks[2].pagination, true);
+    assert.equal(spec.screens[0].blocks[0].type, 'breadcrumb');
+    assert.deepEqual(spec.screens[1].overlay, { kind: 'modal', component: 'Modal' });
+    assert.equal('nav' in spec.screens[1], false);
+  };
+  check(created.spec);
+  check(f.rows[0].spec);
+  check((await service.list(7, 'project1')).versions[0].spec);
 });

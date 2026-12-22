@@ -7,9 +7,12 @@ export type DesignSystem = {
 };
 
 // Para añadir otra librería basta con una entrada nueva aquí (y su identificador en DesignSystem['library']).
-const CATALOG: Record<DesignSystem['library'], { label: string; equivalences: string[] }> = {
+const CATALOG: Record<DesignSystem['library'], { label: string; equivalences: string[]; components: string[] }> = {
   antd: {
     label: 'Ant Design',
+    components: [
+      'Button', 'Divider', 'Flex', 'Row', 'Col', 'Layout', 'Layout.Header', 'Layout.Sider', 'Layout.Content', 'Layout.Footer', 'Space', 'Breadcrumb', 'Dropdown', 'Menu', 'Pagination', 'Steps', 'Tabs', 'AutoComplete', 'Cascader', 'Checkbox', 'Checkbox.Group', 'DatePicker', 'DatePicker.RangePicker', 'Form', 'Form.Item', 'Form.List', 'Input', 'Input.TextArea', 'Input.Search', 'Input.Password', 'InputNumber', 'Radio', 'Radio.Group', 'Radio.Button', 'Rate', 'Select', 'Slider', 'Switch', 'TimePicker', 'Transfer', 'TreeSelect', 'Upload', 'Upload.Dragger', 'Avatar', 'Badge', 'Calendar', 'Card', 'Collapse', 'Descriptions', 'Empty', 'Image', 'List', 'Popover', 'Segmented', 'Statistic', 'Table', 'Tag', 'Timeline', 'Tooltip', 'Tree', 'Alert', 'Drawer', 'Modal', 'Popconfirm', 'Progress', 'Result', 'Skeleton', 'Spin',
+    ],
     equivalences: [
       'Navegación: Layout con Menu.',
       'Formularios: Form y Form.Item con Input, Input.TextArea, Select, DatePicker, Checkbox, Radio y Upload.',
@@ -24,6 +27,9 @@ const CATALOG: Record<DesignSystem['library'], { label: string; equivalences: st
   },
   mui: {
     label: 'Material UI (MUI)',
+    components: [
+      'Autocomplete', 'Button', 'ButtonGroup', 'IconButton', 'Fab', 'Checkbox', 'Radio', 'RadioGroup', 'Rating', 'Select', 'Slider', 'Switch', 'TextField', 'ToggleButton', 'ToggleButtonGroup', 'FormControl', 'FormControlLabel', 'FormGroup', 'FormLabel', 'InputLabel', 'OutlinedInput', 'InputAdornment', 'DatePicker', 'Avatar', 'Badge', 'Chip', 'Divider', 'List', 'ListItem', 'ListItemButton', 'ListItemText', 'Table', 'TableContainer', 'TableHead', 'TableBody', 'TableRow', 'TableCell', 'TablePagination', 'Tooltip', 'Alert', 'AlertTitle', 'Dialog', 'Snackbar', 'CircularProgress', 'LinearProgress', 'Skeleton', 'Accordion', 'AppBar', 'Toolbar', 'Card', 'CardHeader', 'CardContent', 'CardActions', 'CardMedia', 'Paper', 'Breadcrumbs', 'Drawer', 'Link', 'Menu', 'MenuItem', 'Pagination', 'Stepper', 'Step', 'StepLabel', 'Tabs', 'Tab', 'Box', 'Container', 'Grid', 'Stack', 'ImageList', 'Modal', 'Popover',
+    ],
     equivalences: [
       'Navegación: AppBar o Drawer con List.',
       'Formularios: TextField, Select, Checkbox, Radio y FormControl.',
@@ -39,6 +45,9 @@ const CATALOG: Record<DesignSystem['library'], { label: string; equivalences: st
   },
   chakra: {
     label: 'Chakra UI',
+    components: [
+      'Box', 'Flex', 'Stack', 'HStack', 'VStack', 'Grid', 'SimpleGrid', 'Container', 'Button', 'IconButton', 'Input', 'InputGroup', 'Textarea', 'Select', 'NativeSelect', 'Checkbox', 'Radio', 'RadioGroup', 'Switch', 'Slider', 'NumberInput', 'FormControl', 'FormLabel', 'Field', 'Fieldset', 'FileUpload', 'Table', 'TableContainer', 'Card', 'Tabs', 'Alert', 'Modal', 'Dialog', 'Drawer', 'Menu', 'Breadcrumb', 'Link', 'Badge', 'Tag', 'Avatar', 'List', 'Accordion', 'Stat', 'Progress', 'Spinner', 'Skeleton', 'Tooltip', 'Popover', 'Steps', 'Stepper', 'Pagination', 'Image', 'Divider', 'Separator', 'EmptyState',
+    ],
     equivalences: [
       'Navegación: Flex, Box o Stack con enlaces (no hay un menú lateral propio).',
       'Formularios: Input, Textarea, Select, Checkbox y Radio con su contenedor de campo.',
@@ -50,7 +59,7 @@ const CATALOG: Record<DesignSystem['library'], { label: string; equivalences: st
       'Diálogos: Dialog o Modal, según la versión.',
     ],
   },
-  custom: { label: '', equivalences: [] },
+  custom: { label: '', equivalences: [], components: [] },
 };
 
 export const DESIGN_SYSTEM_PROMPT_TITLE = 'SISTEMA DE DISEÑO DE REFERENCIA';
@@ -74,7 +83,9 @@ export function normalizeDesignSystem(value: unknown): DesignSystem | null | und
     const trimmed = raw.version.trim();
     if (trimmed) {
       if (trimmed.length > 30 || !VERSION_PATTERN.test(trimmed)) throw new errors.ValidationError('La versión de la librería no es válida.');
-      version = trimmed;
+      // Una versión guardada como «6.6.5.» se lee como «6.6.5».
+      const cleaned = trimmed.replace(/[\s.]+$/, '');
+      version = cleaned || null;
     }
   }
 
@@ -118,4 +129,56 @@ export function buildDesignSystemPrompt(designSystem: DesignSystem | null | unde
     'Las reglas de formato, número de pantallas y tipos de bloque de este prompt prevalecen sobre esta referencia.',
   ];
   return lines.join('\n');
+}
+
+const COMPONENT_NAME = /^[A-Za-z][A-Za-z0-9.-]{0,29}$/;
+const MAX_COMPONENT_NAMES = 3;
+const MAX_COMPONENT_LENGTH = 40;
+
+// Lista blanca de la anotación «component» de un bloque: sin librería o con algo no válido, undefined.
+// Con catálogo, cada nombre debe estar en la lista de la librería (se devuelve su forma canónica).
+export function normalizeComponentAnnotation(value: unknown, designSystem: DesignSystem | null | undefined): string | undefined {
+  if (!designSystem || typeof value !== 'string') return undefined;
+  const parts = value.split('+').map(part => part.trim()).filter(Boolean);
+  if (!parts.length || parts.length > MAX_COMPONENT_NAMES) return undefined;
+  const known = CATALOG[designSystem.library].components;
+  const names: string[] = [];
+  for (const part of parts) {
+    if (!COMPONENT_NAME.test(part)) return undefined;
+    let name = part;
+    if (designSystem.library !== 'custom') {
+      const canonical = known.find(item => item.toLowerCase() === part.toLowerCase());
+      if (!canonical) return undefined;
+      name = canonical;
+    }
+    if (!names.includes(name)) names.push(name);
+  }
+  const result = names.join(' + ');
+  return result.length > MAX_COMPONENT_LENGTH ? undefined : result;
+}
+
+const COMPONENT_EXAMPLES: Record<DesignSystem['library'], { first: string; combined: string; nav: string; breadcrumb: string; overlay: string }> = {
+  antd: { first: 'Table', combined: 'Form.Item + DatePicker', nav: 'Layout.Sider + Menu', breadcrumb: 'Breadcrumb', overlay: 'Modal' },
+  mui: { first: 'Table', combined: 'FormControl + Select', nav: 'Drawer + List', breadcrumb: 'Breadcrumbs', overlay: 'Dialog' },
+  chakra: { first: 'Table', combined: 'InputGroup + Input', nav: 'Stack + Link', breadcrumb: 'Breadcrumb', overlay: 'Drawer' },
+  custom: { first: 'NombreDelComponente', combined: 'ComponenteA + ComponenteB', nav: 'NombreDelMenu', breadcrumb: 'NombreDelBreadcrumb', overlay: 'NombreDelDialogo' },
+};
+
+// Regla de prompt solo para los bocetos: va aparte de buildDesignSystemPrompt, que comparten el brief y Stitch.
+export function buildSketchComponentPrompt(designSystem: DesignSystem | null | undefined): string {
+  if (!designSystem) return '';
+  const example = COMPONENT_EXAMPLES[designSystem.library];
+  const components = CATALOG[designSystem.library].components;
+  return [
+    'ANOTACIÓN DE COMPONENTES',
+    `- En cada bloque de tipo field, buttons, table, list, cards, tabs, search, alert, breadcrumb, steps y stats añade "component": el nombre exacto del componente de la librería que lo implementaría. Ejemplo: {"type":"table","columns":["",""],"rows":3,"component":"${example.first}"}; para un breadcrumb: {"type":"breadcrumb","items":["",""],"component":"${example.breadcrumb}"}.`,
+    `- Si el bloque combina varios componentes, únelos con " + " (máximo 3). Ejemplo: "${example.combined}". Máximo 40 caracteres.`,
+    `- En "nav" añade también "component" con el componente del menú. Ejemplo: {"items":["..."],"active":0,"component":"${example.nav}"}.`,
+    `- En "overlay" añade también "component" con el componente del diálogo o panel. Ejemplo: {"kind":"modal","component":"${example.overlay}"}.`,
+    '- No añadas "component" a los bloques heading, text ni note.',
+    components.length
+      ? `- Usa solo nombres de esta lista, escritos igual; cualquier otro se descarta: ${components.join(', ')}.`
+      : '- Usa solo nombres de componentes que conozcas con certeza de esta librería.',
+    '- Si ningún componente encaja, omite "component".',
+  ].join('\n');
 }

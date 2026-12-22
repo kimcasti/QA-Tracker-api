@@ -17,7 +17,7 @@ export type SketchVersion = { id: string; createdAt: string; spec: SketchSpec; d
 type Options = {
   strapi: any;
   authorize?: typeof tenantAccess;
-  requestJson?: (prompt: string) => Promise<unknown>;
+  requestJson?: (prompt: string, options?: { annotated?: boolean }) => Promise<unknown>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -57,7 +57,7 @@ function toVersion(row: any): SketchVersion | null {
     const designSystem = readStoredDesignSystem(row.spec?.designSystem);
     // Una versión ampliada puede tener hasta 20 pantallas: la lectura no debe recortarla.
     const expansion = readStoredExpansion(row.spec?.expansion);
-    const spec = normalizeSketchSpec(row.spec, MAX_EXPANDED_SCREENS);
+    const spec = normalizeSketchSpec(row.spec, MAX_EXPANDED_SCREENS, designSystem);
     return { id: row.requestKey, createdAt, spec: expansion ? { ...spec, expansion } : spec, ...(designSystem ? { designSystem } : {}) };
   } catch {
     return null;
@@ -65,7 +65,11 @@ function toVersion(row: any): SketchVersion | null {
 }
 
 export function createWireframeSketchesService(options: Options) {
-  const { strapi, authorize = tenantAccess, requestJson = (prompt: string) => requestAiJson(prompt, { timeoutMs: SKETCH_AI_TIMEOUT_MS }) } = options;
+  const { strapi, authorize = tenantAccess, requestJson = (prompt: string, aiOptions?: { annotated?: boolean }) => requestAiJson(prompt, {
+    timeoutMs: SKETCH_AI_TIMEOUT_MS,
+    // Con anotación de componentes el modelo de respaldo (Groq) agota las 4096 fichas razonando y la respuesta llega cortada.
+    ...(aiOptions?.annotated ? { groqReasoningEffort: 'low' as const } : {}),
+  }) } = options;
   const tails = new Map<string, Promise<void>>();
   const repository = () => strapi.db.query(WIREFRAME_SKETCH_UID);
   const scope = (project: any) => ({ projectKey: project.documentId, organizationKey: project.organization.documentId });
@@ -159,17 +163,17 @@ export function createWireframeSketchesService(options: Options) {
         const prompt = source
           ? buildSketchExpandPrompt({ name: project.name, brief: briefValid ? brief : undefined, applicationType: project.applicationType ?? undefined, designSystem, source: source.spec, request: expansionRequest, maxNew })
           : buildSketchSpecPrompt({ name: project.name, brief, applicationType: project.applicationType ?? undefined, designSystem });
-        const raw = await requestJson(prompt);
+        const raw = await requestJson(prompt, { annotated: Boolean(designSystem) });
         let spec: SketchSpec;
         try {
           if (source) {
-            const added = normalizeSketchSpec(raw, maxNew);
+            const added = normalizeSketchSpec(raw, maxNew, designSystem);
             spec = {
               ...mergeSketchExpansion(source.spec, added, expansionRequest, Array.isArray((raw as any)?.pending)),
               expansion: { sourceVersionId, request: expansionRequest, addedScreens: added.screens.length },
             };
           } else {
-            spec = normalizeSketchSpec(raw);
+            spec = normalizeSketchSpec(raw, undefined, designSystem);
           }
         } catch {
           throw new errors.ApplicationError('La respuesta del proveedor IA no fue válida.');
