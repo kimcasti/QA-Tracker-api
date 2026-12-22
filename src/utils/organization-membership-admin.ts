@@ -1,4 +1,4 @@
-import { errors } from '@strapi/utils';
+import { lastActiveOwnerError } from './team-error-codes';
 
 export async function countActiveMembershipsForUser(userId: number) {
   const memberships = await strapi.db
@@ -68,6 +68,6 @@ export async function ensureOrganizationKeepsOwner(organizationDocumentId: strin
   }).length;
 
   if (ownerCount === 0) {
-    throw new errors.ValidationError('The organization must keep at least one active owner.');
+    throw lastActiveOwnerError();
   }
 }

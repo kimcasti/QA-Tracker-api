@@ -8,6 +8,7 @@ import {
 import { createInvitationSecret, verifyInvitationProof, rotateInvitationSecretAndSend } from '../../../utils/invitation-tokens';
 import { ACCESS_ROLE_CODES, ADMIN_ROLES, COLLABORATOR_ROLES, OWNER_ROLES } from '../../../utils/access';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
+import { invitationAlreadyPendingError, memberAlreadyActiveError } from '../../../utils/team-error-codes';
 import {
   getInvitationEmailHealth,
   sendOrganizationInvitationEmail,
@@ -562,7 +563,7 @@ export function createInviteHandler(input: CreateInviteHandlerInput) {
         });
 
       if (existingMembership) {
-        throw new errors.ValidationError('This email already has active access in the organization.');
+        throw memberAlreadyActiveError();
       }
     }
 
@@ -577,7 +578,7 @@ export function createInviteHandler(input: CreateInviteHandlerInput) {
     });
 
     if (duplicateInvitation) {
-      throw new errors.ValidationError('There is already a pending invitation for this email.');
+      throw invitationAlreadyPendingError();
     }
 
     await dependencies.assertOrganizationLimitAvailable({

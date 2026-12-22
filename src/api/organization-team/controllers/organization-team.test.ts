@@ -731,3 +731,74 @@ test('organization-team reactivateMember re-enables the membership and unblocks 
   assert.deepEqual(unblockedUsers, [77]);
   assert.deepEqual(ctx.body, { organization: { documentId: 'org-1' }, members: [] });
 });
+
+function createDuplicateInviteHandler(options: { existingUser: boolean; activeMembership: boolean; pendingInvitation: boolean }) {
+  return createInviteHandler({
+    strapi: {
+      db: {
+        query() {
+          return { findOne: async () => (options.existingUser ? { id: 5 } : null) };
+        },
+      },
+      documents(uid: string) {
+        if (uid === 'api::organization-membership.organization-membership') {
+          return { findFirst: async () => (options.activeMembership ? { documentId: 'mem-x' } : null) };
+        }
+        if (uid === 'api::organization-invitation.organization-invitation') {
+          return { findFirst: async () => (options.pendingInvitation ? { documentId: 'inv-x' } : null) };
+        }
+        throw new Error(`Unexpected documents uid: ${uid}`);
+      },
+      log: { error() {} },
+    } as any,
+    dependencies: {
+      ensureOwnerAccess: async () => ({
+        organizationDocumentId: 'org-1',
+        organizationName: 'Workspace',
+        membershipDocumentId: 'mem-1',
+        currentRoleCode: 'owner',
+        canManage: true,
+      }),
+      getRoleDbRecord: async () => ({ id: 11, documentId: 'role-qa', code: 'qa-engineer', name: 'QA Engineer' }),
+      assertOrganizationLimitAvailable: async () => ({ effectivePlan: 'starter' }),
+      getOrganizationDbId: async () => 99,
+      resolveWorkspaceBranding: async () => ({
+        workspaceProjectDocumentId: undefined,
+        workspaceProjectDocumentIds: [],
+        workspaceName: undefined,
+        workspaceLogoUrl: undefined,
+      }),
+      sendInvitationEmail: async () => {},
+      buildTeamPayload: async () => ({ ok: true }),
+      getNowIso: () => '2026-05-13T15:00:00.000Z',
+    },
+  });
+}
+
+test('organization-team invite sends MEMBER_ALREADY_ACTIVE when the email already has active access', async () => {
+  const invite = createDuplicateInviteHandler({ existingUser: true, activeMembership: true, pendingInvitation: false });
+
+  await assert.rejects(
+    () => invite(createCtx({ email: 'qa@example.com', roleDocumentId: 'role-qa' }) as any),
+    (error: unknown) => {
+      assert.ok(error instanceof errors.ValidationError);
+      assert.equal((error as any).details.code, 'MEMBER_ALREADY_ACTIVE');
+      assert.equal((error as Error).message, 'Este correo ya tiene acceso activo en la organización.');
+      return true;
+    },
+  );
+});
+
+test('organization-team invite sends INVITATION_ALREADY_PENDING when an invitation is already pending', async () => {
+  const invite = createDuplicateInviteHandler({ existingUser: false, activeMembership: false, pendingInvitation: true });
+
+  await assert.rejects(
+    () => invite(createCtx({ email: 'qa@example.com', roleDocumentId: 'role-qa' }) as any),
+    (error: unknown) => {
+      assert.ok(error instanceof errors.ValidationError);
+      assert.equal((error as any).details.code, 'INVITATION_ALREADY_PENDING');
+      assert.equal((error as Error).message, 'Ya hay una invitación pendiente para este correo.');
+      return true;
+    },
+  );
+});

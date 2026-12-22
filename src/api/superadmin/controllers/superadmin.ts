@@ -8,6 +8,7 @@ import {
 import { sendOrganizationInvitationEmail } from '../../../utils/mail';
 import { assertOrganizationLimitAvailable } from '../../../utils/plan-enforcement';
 import { planSatisfiesRequest } from '../../../utils/billing-plan';
+import { invitationAlreadyPendingError, memberAlreadyActiveError } from '../../../utils/team-error-codes';
 import {
   ensureOrganizationKeepsOwner,
   setUserBlockedState,
@@ -463,7 +464,7 @@ export default {
       });
 
       if (activeMembership?.documentId) {
-        throw new errors.ValidationError('This email already has active access in the organization.');
+        throw memberAlreadyActiveError();
       }
     }
 
@@ -478,7 +479,7 @@ export default {
     });
 
     if (duplicateInvitation?.documentId) {
-      throw new errors.ValidationError('There is already a pending invitation for this email.');
+      throw invitationAlreadyPendingError();
     }
 
     await assertOrganizationLimitAvailable({
