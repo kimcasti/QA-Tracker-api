@@ -26,6 +26,37 @@ export async function withExploratoryRun(ctx: any, documentId: string, action: (
   });
 }
 
+// Solo lectura, sin transacción ni bloqueo de fila: para quien no va a escribir y puede tardar
+// (la IA). Exige el mismo acceso que guardar la exploración.
+export async function readExploratoryRun(ctx: any, documentId: string) {
+  const run: any = await strapi.documents(RUN_UID).findOne({ documentId, populate: { organization: true, project: { populate: { organization: true } } } });
+  if (!run) throw new errors.NotFoundError('Test run not found.');
+  await tenantAccess({ ...ctx, params: { documentId }, request: { method: 'PUT', body: { data: {} } } },
+    { contentTypeUid: RUN_UID, allowedRoles: ENGINEERING_ROLES }, { strapi });
+  return run;
+}
+
+// Nombre legible (código y nombre) de cada funcionalidad del alcance, por el identificador que
+// guarda la ejecución (código o documentId). Las que no se resuelven sin ambigüedad no figuran.
+export async function readScopeFunctionalityNames(run: any) {
+  const scope: string[] = Array.isArray(run.selectedFunctionalities) ? run.selectedFunctionalities.filter((id: unknown) => typeof id === 'string') : [];
+  const names = new Map<string, string>();
+  const projectId = run.project?.documentId;
+  const organizationId = run.organization?.documentId;
+  if (!scope.length || !projectId || !organizationId) return names;
+  const rows: any[] = await strapi.documents('api::functionality.functionality').findMany({
+    filters: { project: { documentId: projectId }, organization: { documentId: organizationId }, $or: [{ code: { $in: scope } }, { documentId: { $in: scope } }] },
+    populate: { project: true, organization: true },
+  });
+  for (const id of scope) {
+    const matches = rows.filter(r => (r.code === id || r.documentId === id) && r.project?.documentId === projectId && r.organization?.documentId === organizationId);
+    if (matches.length !== 1) continue;
+    const name = [matches[0].code, matches[0].name].filter(Boolean).join(' ');
+    if (name) names.set(id, name);
+  }
+  return names;
+}
+
 const bad = () => { throw new errors.ValidationError('Invalid exploratory notebook.'); };
 function object(value: any, allowed?: string[]) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) bad();

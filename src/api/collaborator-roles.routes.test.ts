@@ -192,6 +192,7 @@ const CONTROLLER_GATED = [
   'POST /ai/meeting-notes/improve', 'POST /ai/execution-functionalities/recommend',
   'POST /ai/qa-strategy/candidates/analyze', 'POST /ai/project/analyze', 'POST /ai/project/wireframe-brief',
   'POST /ai/delivery-units/summary', 'POST /ai/reports/technical-analysis',
+  'POST /ai/exploratory-conclusion/generate',
   'GET /automation-projects/:projectKey/catalog-connections', 'POST /automation-projects/:projectKey/catalog-requests',
   'GET /automation-projects/:projectKey/catalog-requests/:requestId',
   'POST /automation-projects/:projectKey/catalog-requests/:requestId/assignments',

@@ -53,6 +53,15 @@ export default {
     },
     {
       method: 'POST',
+      path: '/ai/exploratory-conclusion/generate',
+      handler: 'ai.generateExploratoryConclusion',
+      config: {
+        auth: {},
+        policies: ['global::has-active-membership'],
+      },
+    },
+    {
+      method: 'POST',
       path: '/ai/execution-functionalities/recommend',
       handler: 'ai.recommendExecutionFunctionalities',
       config: {

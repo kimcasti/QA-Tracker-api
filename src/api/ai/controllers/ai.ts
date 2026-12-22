@@ -214,6 +214,25 @@ export default {
     ctx.body = { data: result };
   },
 
+  async generateExploratoryConclusion(ctx) {
+    const userId = requireUserId(ctx);
+    const data = getData(ctx);
+    const isDocumentId = (value: unknown): value is string =>
+      typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
+    if (!isDocumentId(data.projectId) || !isDocumentId(data.testRunId)) {
+      throw new errors.ValidationError('Valid projectId and testRunId documentIds are required.');
+    }
+
+    const result = await strapi.service('api::ai.ai').generateExploratoryConclusion(userId, {
+      projectId: data.projectId,
+      testRunId: data.testRunId,
+      language: data.language === 'en' ? 'en' : 'es',
+    });
+
+    ctx.body = { data: result };
+  },
+
   async recommendExecutionFunctionalities(ctx) {
     const userId = requireUserId(ctx);
     const data = getData(ctx);

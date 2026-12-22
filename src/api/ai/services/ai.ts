@@ -5,11 +5,21 @@ import { readStoredDesignSystem } from './wireframe-design-system';
 import { applicationTypeLabel } from '../../project/application-type';
 import { normalizeGeminiError } from '../../../utils/ai-provider-errors';
 import { WIREFRAME_CREATE_ROLES } from '../../../utils/access';
+import { readExploratoryRun, readScopeFunctionalityNames } from '../../../utils/exploratory-notebook';
+import {
+  buildConclusionPrompt,
+  buildConclusionPromptInput,
+  normalizeExploratoryConclusion,
+  type ConclusionLanguage,
+  EXPLORATORY_CONCLUSION_ERROR_CODES,
+} from './exploratory-conclusion';
 
 const GEMINI_MODEL = 'gemini-3.5-flash';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
 const AI_PROVIDER_TIMEOUT_MS = 60_000;
+// Entrada corta y salida corta: no hace falta esperar lo mismo que en los análisis largos.
+const AI_CONCLUSION_TIMEOUT_MS = 30_000;
 
 type ProjectInsightInput = {
   name: string;
@@ -1405,6 +1415,55 @@ Responde solo JSON valido con este formato:
         },
       ),
     );
+  },
+
+  async generateExploratoryConclusion(
+    userId: number,
+    input: { projectId: string; testRunId: string; language: ConclusionLanguage },
+  ) {
+    // Lectura sin transacción: no se mantiene ningún bloqueo mientras responde la IA.
+    const run = await readExploratoryRun({ state: { user: { id: userId } } }, input.testRunId);
+
+    if (run.project?.documentId !== input.projectId) {
+      throw new errors.ValidationError('La ejecución no pertenece al proyecto indicado.');
+    }
+    if (run.testType !== 'exploratory') {
+      throw new errors.ValidationError('An exploratory test run is required.');
+    }
+
+    const notebook = run.exploratoryNotebook;
+    if (['final', 'completed'].includes(run.status) || (notebook?.state ?? 'active') !== 'active') {
+      // Strapi vacía cualquier ForbiddenError del controlador salvo PolicyError; se conserva el nombre.
+      const error = new errors.PolicyError('The conclusions of this exploratory run cannot be edited.', {
+        code: EXPLORATORY_CONCLUSION_ERROR_CODES.NOT_ACTIVE,
+      });
+      (error as Error).name = 'ForbiddenError';
+      throw error;
+    }
+
+    const promptInput = buildConclusionPromptInput({
+      runTitle: String(run.title || ''),
+      notes: Array.isArray(notebook?.notes) ? notebook.notes : [],
+      scope: Array.isArray(run.selectedFunctionalities) ? run.selectedFunctionalities : [],
+      functionalityNames: await readScopeFunctionalityNames(run),
+      language: input.language,
+    });
+
+    if (promptInput.notesTotal === 0) {
+      throw new errors.ValidationError('No saved notes with text to generate the conclusions from.', {
+        code: EXPLORATORY_CONCLUSION_ERROR_CODES.NO_NOTES,
+      });
+    }
+
+    const prompt = buildConclusionPrompt(promptInput);
+
+    return runAiAction(userId, input.projectId, async () => ({
+      ...normalizeExploratoryConclusion(
+        await requestAiJson(prompt, { timeoutMs: AI_CONCLUSION_TIMEOUT_MS, groqReasoningEffort: 'low' }),
+      ),
+      notesUsed: promptInput.notesUsed,
+      notesTotal: promptInput.notesTotal,
+    }));
   },
 
   async recommendExecutionFunctionalities(

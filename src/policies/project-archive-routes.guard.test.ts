@@ -88,6 +88,7 @@ const EXEMPT: Record<string, Exemption> = {
   'POST /ai/execution-evidence/interpret': aiCentral,
   'POST /ai/test-cases/generate': aiCentral,
   'POST /ai/meeting-notes/improve': aiCentral,
+  'POST /ai/exploratory-conclusion/generate': aiCentral,
   'POST /ai/execution-functionalities/recommend': aiCentral,
   'POST /ai/qa-strategy/candidates/analyze': aiCentral,
   'POST /ai/project/analyze': aiCentral,

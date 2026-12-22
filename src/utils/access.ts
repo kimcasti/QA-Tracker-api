@@ -208,6 +208,7 @@ export const EXPOSED_ACTIONS = [
   'api::me.me.updateOrganization',
   'api::ai.ai.generateTestCases',
   'api::ai.ai.improveMeetingNotes',
+  'api::ai.ai.generateExploratoryConclusion',
   'api::ai.ai.interpretExecutionEvidence',
   'api::ai.ai.recommendExecutionFunctionalities',
   'api::ai.ai.analyzeQaStrategyCandidates',
