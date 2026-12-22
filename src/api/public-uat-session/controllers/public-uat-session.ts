@@ -6,6 +6,7 @@ import { ADMIN_ROLES, READ_ROLES } from '../../../utils/access';
 import { getUserMemberships } from '../../../utils/tenant';
 import { buildResultExecutionStamp } from '../../../utils/result-execution-stamp';
 import { isProjectArchived } from '../../../utils/project-archive';
+import { validatePublicUatEvidenceImage, validatePublicUatNotes } from '../../../utils/public-uat-evidence';
 
 type PublicUatSessionPayload = {
   externalParticipant?: unknown;
@@ -20,8 +21,8 @@ type PublicUatSessionPayload = {
 
 type PublicResultPayload = {
   result?: 'passed' | 'failed' | 'blocked' | 'not_executed';
-  notes?: string | null;
-  evidenceImage?: string | null;
+  notes?: unknown;
+  evidenceImage?: unknown;
 };
 
 function normalizeUrl(value?: string) {
@@ -761,6 +762,10 @@ export default factories.createCoreController(
         throw new errors.ForbiddenError('This public UAT session does not allow evidence uploads.');
       }
 
+      const validatedNotes = typeof nextNotes !== 'undefined' ? validatePublicUatNotes(nextNotes) : undefined;
+      const validatedEvidenceImage =
+        typeof nextEvidenceImage !== 'undefined' ? validatePublicUatEvidenceImage(nextEvidenceImage) : undefined;
+
       const existingResult = Array.isArray(session.testRun?.results)
         ? session.testRun.results.find((item: any) => item.documentId === resultDocumentId)
         : null;
@@ -779,10 +784,8 @@ export default factories.createCoreController(
             isCreate: false,
             actorName: session.participantNameSnapshot || session.externalParticipant?.name || 'Cliente invitado',
           }),
-          ...(typeof nextNotes !== 'undefined' ? { notes: nextNotes || null } : {}),
-          ...(typeof nextEvidenceImage !== 'undefined'
-            ? { evidenceImage: nextEvidenceImage || null }
-            : {}),
+          ...(typeof validatedNotes !== 'undefined' ? { notes: validatedNotes } : {}),
+          ...(typeof validatedEvidenceImage !== 'undefined' ? { evidenceImage: validatedEvidenceImage } : {}),
         } as any,
         populate: {
           functionality: { populate: { module: { fields: ['name'] } } },
