@@ -22,10 +22,10 @@
     "upgrade:dry": "npx @strapi/upgrade latest --dry"
   },
   "dependencies": {
-    "@strapi/plugin-cloud": "5.39.0",
-    "@strapi/plugin-documentation": "5.39.0",
-    "@strapi/plugin-users-permissions": "5.39.0",
-    "@strapi/strapi": "5.39.0",
+    "@strapi/plugin-cloud": "5.45.1",
+    "@strapi/plugin-documentation": "5.45.1",
+    "@strapi/plugin-users-permissions": "5.45.1",
+    "@strapi/strapi": "5.45.1",
     "esbuild": "0.25.12",
     "mysql2": "3.9.8",
     "nodemailer": "^8.0.2",
