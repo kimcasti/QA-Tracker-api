@@ -40,7 +40,7 @@ test('server-side origin check uses the same list as CORS', () => {
 });
 
 test('strapi::cors origin is a per-request function scoped to the ingest route', async () => {
-  const env: any = { array: (key: string, fallback: string[]) => key === 'OBSERVATION_WIDGET_ORIGINS' ? ['https://app.ejemplo.com'] : fallback };
+  const env: any = Object.assign((_key: string, fallback?: string) => fallback, { int: (_key: string, fallback: number) => fallback, array: (key: string, fallback: string[]) => key === 'OBSERVATION_WIDGET_ORIGINS' ? ['https://app.ejemplo.com'] : fallback });
   const cors = (middlewareConfig({ env } as any) as any[]).find(item => item?.name === 'strapi::cors');
   assert.equal(typeof cors.config.origin, 'function');
   assert.deepEqual(cors.config.origin({ path: OBSERVATION_INGEST_PATH }), ['http://localhost:3000', 'https://app.ejemplo.com']);

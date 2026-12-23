@@ -10,6 +10,10 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   return [
     'strapi::logger',
     'strapi::errors',
+    {
+      name: 'global::client-ip',
+      config: { header: env('CLIENT_IP_HEADER', ''), trustedHops: env.int('CLIENT_IP_TRUSTED_HOPS', 1) },
+    },
     'global::request-context',
     'global::collaborator-redaction',
     'strapi::security',

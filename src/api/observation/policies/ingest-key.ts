@@ -16,9 +16,9 @@ const defaults = (): Dependencies => ({
     clientUrls: env.array('CLIENT_URLS', ['http://localhost:3000']),
     widgetOrigins: getWidgetOrigins(env),
   }),
-  // DECISION: 30 requests/minute per IP + key, in memory (per process). Behind a reverse proxy
-  // (there is no `proxy: true` in config/server.ts) every person shares the proxy IP, so in practice
-  // the limit is per project key; 10/min was too low for a UAT session with several people at once.
+  // DECISION: 30 requests/minute per IP + key, in memory (per process). Behind a reverse proxy the
+  // real client IP depends on configuring CLIENT_IP_HEADER (middleware `global::client-ip`); without
+  // it the IP is the proxy's. 10/min was too low for a UAT session with several people at once.
   allow: createRateLimiter({ max: 30, windowMs: 60_000 }),
   // Separate bucket for GET /observation-widget/config (every widget open calls it), so it can
   // never use up the submit quota.

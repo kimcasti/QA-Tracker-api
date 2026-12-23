@@ -9,7 +9,7 @@ test('password-based invitation acceptance uses the existing auth rate limiter',
 });
 
 test('CORS allows the invitation proof header used by the public metadata request', () => {
-  const config = middlewareConfig({ env: { array: (_key: string, fallback: any) => fallback } } as any);
+  const config = middlewareConfig({ env: Object.assign((_key: string, fallback?: string) => fallback, { int: (_key: string, fallback: number) => fallback, array: (_key: string, fallback: any) => fallback }) } as any);
   const cors = config.find((item: any) => item?.name === 'strapi::cors') as any;
   assert.ok(cors.config.headers.includes('X-Invitation-Token'));
 });

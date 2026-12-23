@@ -13,7 +13,7 @@ test('the JSON body cap holds the worst valid widget submission', () => {
 });
 
 test('strapi::body uses the shared JSON cap and keeps form/text at 5mb', () => {
-  const env: any = { array: (_key: string, fallback: string[]) => fallback };
+  const env: any = Object.assign((_key: string, fallback?: string) => fallback, { int: (_key: string, fallback: number) => fallback, array: (_key: string, fallback: string[]) => fallback });
   const body = (middlewareConfig({ env } as any) as any[]).find(item => item?.name === 'strapi::body');
   assert.equal(body.config.jsonLimit, JSON_BODY_LIMIT);
   assert.equal(JSON_BODY_LIMIT, '10mb');
