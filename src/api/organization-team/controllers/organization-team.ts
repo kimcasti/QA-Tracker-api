@@ -981,6 +981,11 @@ export default {
     ctx.set('Cache-Control', 'no-store');
     ctx.set('Referrer-Policy', 'no-referrer');
 
+    // Only queried once the proof is valid; lets the client offer sign-in instead of signup.
+    const user = await strapi.db
+      .query('plugin::users-permissions.user')
+      .findOne({ where: { email: invitation.email } });
+
     ctx.body = {
       data: {
         documentId: invitation.documentId,
@@ -998,6 +1003,7 @@ export default {
           : null,
         status: invitation.status,
         invitedAt: invitation.invitedAt,
+        hasAccount: user?.email === invitation.email,
       },
     };
   },
