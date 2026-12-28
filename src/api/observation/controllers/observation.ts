@@ -3,9 +3,11 @@ import { errors } from '@strapi/utils';
 import tenantAccess from '../../../policies/tenant-access';
 import { READ_ROLES } from '../../../utils/access';
 import {
-  OBSERVATION_LIST_FIELDS, OBSERVATION_SOURCE_UID, OBSERVATION_UID,
-  buildObservationUpdate, generateIngestKey,
+  OBSERVATION_LIST_FIELDS, OBSERVATION_RESULTS, OBSERVATION_SOURCE_UID, OBSERVATION_UID,
+  buildObservationUpdate, generateIngestKey, observationExcerpt,
 } from '../../../utils/observation';
+import { isProjectArchived } from '../../../utils/project-archive';
+import { buildTenantScopedQuery } from '../../../utils/tenant-scoped-find';
 
 const sourceShape = (row: any) => ({
   ingestKey: row?.ingestKey ?? null,
@@ -34,9 +36,84 @@ export async function findScopedObservations(controller: any, ctx: any, strapiIn
   return controller.transformResponse(sanitizedResults, { pagination });
 }
 
+const SUMMARY_LATEST_PER_PROJECT = 3;
+const SUMMARY_DETAIL_FIELDS = ['documentId', 'reporterName', 'result', 'category', 'noteText', 'hasScreenshot', 'hasRecording', 'createdAt'];
+const isoString = (value: string | Date) => new Date(value).toISOString();
+
+// Pending observations per project, polled by every open client. The client query is never read:
+// the tenant scope is built over an empty one. Two reads regardless of the number of projects:
+// a minimal row per pending observation (exact counts), then the details of the few listed.
+export async function buildObservationSummary(ctx: any, strapiInstance: any = strapi) {
+  const serverContext = { state: ctx.state, params: {}, query: {}, request: { method: 'GET', query: {}, body: {} } };
+  const serverQuery = { validateQuery: async () => {}, sanitizeQuery: async () => ({}) };
+  const { filters } = await buildTenantScopedQuery(serverQuery, serverContext,
+    { contentTypeUid: OBSERVATION_UID, allowedRoles: READ_ROLES, strapi: strapiInstance });
+  const pending = [filters, { status: 'pending' }];
+  const observations = strapiInstance.db.query(OBSERVATION_UID);
+
+  const rows: any[] = await observations.findMany({
+    where: { $and: pending },
+    select: ['documentId', 'createdAt'],
+    populate: { project: { select: ['documentId', 'key', 'name', 'archivedAt'] } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  });
+
+  // Rows come newest first, so both the groups and each group's latest ids keep that order.
+  const groups = new Map<string, { project: any; count: number; latestAt: string; ids: string[] }>();
+  for (const row of rows) {
+    const project = row.project;
+    if (!project?.documentId || isProjectArchived(project)) continue;
+    let group = groups.get(project.documentId);
+    if (!group) {
+      group = { project, count: 0, latestAt: isoString(row.createdAt), ids: [] };
+      groups.set(project.documentId, group);
+    }
+    group.count += 1;
+    if (group.ids.length < SUMMARY_LATEST_PER_PROJECT) group.ids.push(row.documentId);
+  }
+
+  const latestIds = [...groups.values()].flatMap(group => group.ids);
+  const details: any[] = latestIds.length
+    ? await observations.findMany({
+        where: { $and: [...pending, { documentId: { $in: latestIds } }] },
+        select: SUMMARY_DETAIL_FIELDS,
+      })
+    : [];
+  const detailById = new Map(details.map(row => [row.documentId, row]));
+
+  // Built field by field: nothing outside the contract can leak from the stored rows.
+  const projects = [...groups.values()].map(({ project, count, latestAt, ids }) => ({
+    projectDocumentId: project.documentId,
+    projectKey: project.key,
+    projectName: project.name,
+    pendingCount: count,
+    latestAt,
+    latest: ids.flatMap(id => {
+      const row = detailById.get(id);
+      return row ? [{
+        documentId: row.documentId,
+        reporterName: row.reporterName,
+        result: OBSERVATION_RESULTS.includes(row.result) ? row.result : 'observation',
+        category: row.category ?? null,
+        excerpt: observationExcerpt(row.noteText),
+        hasScreenshot: row.hasScreenshot === true,
+        hasRecording: row.hasRecording === true,
+        createdAt: isoString(row.createdAt),
+      }] : [];
+    }),
+  }));
+
+  return { totalPending: projects.reduce((total, project) => total + project.pendingCount, 0), projects };
+}
+
 export default factories.createCoreController(OBSERVATION_UID as any, () => ({
   async find(ctx) {
     return findScopedObservations(this, ctx);
+  },
+
+  async summary(ctx) {
+    ctx.set('Cache-Control', 'no-store');
+    ctx.body = { data: await buildObservationSummary(ctx) };
   },
 
   async findOne(ctx) {

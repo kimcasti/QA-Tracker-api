@@ -76,6 +76,7 @@ export const EXPOSED_ACTIONS = [
   'api::observation.observation.getSource',
   'api::observation.observation.rotateSource',
   'api::observation.observation.updateSource',
+  'api::observation.observation.summary',
   'api::participant-directory.participant-directory.members',
   'api::external-participant.external-participant.find',
   'api::external-participant.external-participant.findOne',

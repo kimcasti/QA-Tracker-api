@@ -139,6 +139,17 @@ export function htmlToPlainText(html: string, max = 500) {
   return text.slice(0, max);
 }
 
+export const MAX_EXCERPT = 140;
+
+// One-line preview of `noteText` (already plain text). Counts code points so an emoji is never split.
+export function observationExcerpt(noteText: unknown) {
+  if (typeof noteText !== 'string') return '';
+  const text = noteText.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(text);
+  if (chars.length <= MAX_EXCERPT) return text;
+  return `${chars.slice(0, MAX_EXCERPT - 1).join('').trimEnd()}…`;
+}
+
 // The declared video type must match the real container: WebM/Matroska starts with the EBML magic
 // 1A 45 DF A3, MP4 has an `ftyp` box at bytes 4-7. Only the first 12 bytes are decoded.
 function recordingSignatureMatches(type: string, dataUrl: string) {
