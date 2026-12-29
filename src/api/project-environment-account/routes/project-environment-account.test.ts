@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import tenantAccess from '../../../policies/tenant-access';
-import { ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES, EXPOSED_ACTIONS, MANAGE_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
+import { ENVIRONMENT_ACCOUNT_REVEAL_ROLES, EXPOSED_ACTIONS, MANAGE_ROLES, PROJECT_READ_ROLES, PROJECT_WRITE_ROLES } from '../../../utils/access';
 import { encryptAccountPassword } from '../../../utils/environment-account-crypto';
 import { createProjectEnvironmentAccountController } from '../controllers/project-environment-account';
 import routeModule from './project-environment-account';
@@ -23,7 +23,7 @@ test('routes expose list, replace and reveal on the project with tenant policies
     ],
   );
 
-  const expectedRoles = [PROJECT_READ_ROLES, ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES];
+  const expectedRoles = [PROJECT_READ_ROLES, PROJECT_WRITE_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES];
 
   routes.forEach((route, index) => {
     assert.notEqual(route.config.auth, false);
@@ -79,9 +79,9 @@ const SCENARIOS: Scenario[] = [
   { name: 'qa-engineer', role: 'qa-engineer', allowed: [true, false, true] },
   { name: 'manager assigned', role: 'manager', assigned: true, allowed: [true, false, true] },
   { name: 'viewer assigned', role: 'viewer', assigned: true, allowed: [true, false, false] },
-  // Developer y designer: las cuentas son compartidas, las ven y las revelan, pero no las reemplazan.
+  // Developer y designer: las cuentas son compartidas, las ven y las revelan; solo el designer las reemplaza.
   { name: 'developer', role: 'developer', allowed: [true, false, true] },
-  { name: 'designer', role: 'designer', allowed: [true, false, true] },
+  { name: 'designer', role: 'designer', allowed: [true, true, true] },
   { name: 'manager not assigned', role: 'manager', assigned: false, allowed: [false, false, false] },
   { name: 'viewer not assigned', role: 'viewer', assigned: false, allowed: [false, false, false] },
   { name: 'owner of another organization', role: 'owner', otherOrganization: true, allowed: [false, false, false] },

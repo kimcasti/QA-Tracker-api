@@ -112,3 +112,15 @@ test('the other roles receive exactly the same workspace as before (nothing is r
     }
   } finally { (globalThis as any).strapi = previous; }
 });
+
+test('projectQuota lets a designer create projects, but not a developer', async () => {
+  const previous = (globalThis as any).strapi;
+  try {
+    for (const [role, allowed] of [['designer', true], ['developer', false]] as Array<[string, boolean]>) {
+      const { me } = setup([[orgA, role]]);
+      const { projectQuota } = await me.workspace(1);
+      assert.equal(projectQuota.allowedByRole, allowed, role);
+      assert.equal(projectQuota.canCreate, allowed && !projectQuota.limitReached, role);
+    }
+  } finally { (globalThis as any).strapi = previous; }
+});

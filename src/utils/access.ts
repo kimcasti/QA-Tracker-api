@@ -7,6 +7,9 @@ export const MANAGE_ROLES: AccessRoleCode[] = ['owner', 'qa-lead', 'qa-engineer'
 export const ENGINEERING_ROLES: AccessRoleCode[] = ['owner', 'qa-lead', 'qa-engineer'];
 export const OWNER_ROLES: AccessRoleCode[] = ['owner'];
 export const ADMIN_ROLES: AccessRoleCode[] = ['owner', 'qa-lead'];
+// Crear y editar proyectos (incluidas sus cuentas de prueba). El designer no puede escribir los
+// datos comerciales: lo impide el controlador de proyecto.
+export const PROJECT_WRITE_ROLES: AccessRoleCode[] = [...ADMIN_ROLES, 'designer'];
 
 // Roles colaboradores: acceso automatico a todos los proyectos de su organizacion y permisos
 // minimos. No forman parte de las listas anteriores; solo se usan en los endpoints indicados.
@@ -57,7 +60,7 @@ export const ACCESS_ROLE_SEEDS: Array<{
   {
     code: 'designer',
     name: 'Designer',
-    description: 'Read access to every project plus scheduling of calendar events and wireframe generation.',
+    description: 'Read access to every project, creation and editing of projects, scheduling of calendar events and wireframe generation.',
   },
 ];
 

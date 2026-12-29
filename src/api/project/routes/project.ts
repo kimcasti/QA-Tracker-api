@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { ADMIN_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
+import { PROJECT_READ_ROLES, PROJECT_WRITE_ROLES } from '../../../utils/access';
 
 // Los proyectos no se borran: se archivan (POST /projects/:documentId/archive). Un DELETE dejaría
 // huérfanos a todos sus hijos.
@@ -26,7 +26,7 @@ export default factories.createCoreRouter('api::project.project', {
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::project.project', allowedRoles: ADMIN_ROLES },
+          config: { contentTypeUid: 'api::project.project', allowedRoles: PROJECT_WRITE_ROLES },
         },
       ],
     },
@@ -34,7 +34,7 @@ export default factories.createCoreRouter('api::project.project', {
       policies: [
         {
           name: 'global::tenant-access',
-          config: { contentTypeUid: 'api::project.project', allowedRoles: ADMIN_ROLES },
+          config: { contentTypeUid: 'api::project.project', allowedRoles: PROJECT_WRITE_ROLES },
         },
       ],
     },

@@ -1,6 +1,6 @@
 import { errors } from '@strapi/utils';
 import tenantAccess from '../../../policies/tenant-access';
-import { ADMIN_ROLES, ENVIRONMENT_ACCOUNT_REVEAL_ROLES, PROJECT_READ_ROLES } from '../../../utils/access';
+import { ENVIRONMENT_ACCOUNT_REVEAL_ROLES, PROJECT_READ_ROLES, PROJECT_WRITE_ROLES } from '../../../utils/access';
 import { ensureProjectAccess } from '../../project/controllers/project';
 import { createRateLimiter } from '../../../utils/rate-limit';
 import { decryptAccountPassword, encryptAccountPassword } from '../../../utils/environment-account-crypto';
@@ -118,7 +118,7 @@ export function createProjectEnvironmentAccountController({
     },
 
     async replace(ctx) {
-      const { projectDocumentId, project } = await authorize(ctx, 'PUT', ADMIN_ROLES);
+      const { projectDocumentId, project } = await authorize(ctx, 'PUT', PROJECT_WRITE_ROLES);
       const rawAccounts = ctx.request?.body?.data?.accounts;
 
       if (!Array.isArray(rawAccounts)) {

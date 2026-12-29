@@ -1,6 +1,6 @@
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
-import { ADMIN_ROLES, COLLABORATOR_ROLES } from '../../../utils/access';
+import { ADMIN_ROLES, COLLABORATOR_ROLES, PROJECT_WRITE_ROLES } from '../../../utils/access';
 import { redactCommercialData } from '../../../utils/collaborator-redaction';
 import { getExchangeRateNoWait, getGrowthPricing } from '../../../utils/exchange-rate';
 import {
@@ -139,7 +139,7 @@ export default () => ({
       testCases: organizationUsageSnapshot?.testCasesCount || 0,
     };
     const projectLimit = getProjectLimitForPlan(effectiveOrganizationPlan);
-    const allowedByRole = ADMIN_ROLES.includes(activeRoleCode as any);
+    const allowedByRole = PROJECT_WRITE_ROLES.includes(activeRoleCode as any);
     const limitReached =
       projectLimit !== null && activeOrganizationProjectCount >= projectLimit;
 

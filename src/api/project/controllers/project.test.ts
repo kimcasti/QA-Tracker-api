@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { errors } from '@strapi/utils';
 import { createProjectController } from './project';
+import { COMMERCIAL_KEYS } from '../../../utils/collaborator-redaction';
 
 function createCtx(data: Record<string, unknown>, userId = 12) {
   return {
@@ -54,7 +55,7 @@ test('project create rejects non-admin roles before checking plan limits', async
     () => controller.create(createCtx({ name: 'Portal', organization: 'org-1' }) as any),
     (error: unknown) => {
       assert.ok(error instanceof errors.ForbiddenError);
-      assert.equal((error as Error).message, 'Only Owner or QA Lead can create projects.');
+      assert.equal((error as Error).message, 'Only Owner, QA Lead or Designer can create projects.');
       return true;
     },
   );
@@ -607,4 +608,207 @@ test('project designSystem: update ausente conserva, null limpia, objeto normali
     (error: unknown) => error instanceof errors.ValidationError && (error as Error).message === 'Configuración del sistema de diseño no válida.',
   );
   assert.equal(captured.update, undefined);
+});
+
+// --- Escritura de proyectos por rol (designer) ---
+
+type RoleHarnessOptions = { limitReached?: boolean; archived?: boolean };
+
+// `roles` es el rol por organización; el proyecto existente (`proj-1`) pertenece a `projectOrganization`.
+function roleHarness(
+  roles: Record<string, string>,
+  projectOrganization = 'org-1',
+  options: RoleHarnessOptions = {},
+) {
+  const writes: Array<{ action: 'create' | 'update'; input: any }> = [];
+  const deletedAccounts: string[] = [];
+  let limitChecks = 0;
+  const memberships = Object.entries(roles).map(([organization, code], index) => ({
+    documentId: `m-${index}`, isActive: true, organization: { documentId: organization }, organizationRole: { code },
+  }));
+  const project = {
+    documentId: 'proj-1',
+    organization: { documentId: projectOrganization },
+    archivedAt: options.archived ? '2026-01-01T00:00:00.000Z' : null,
+  };
+
+  const controller = createProjectController({
+    strapi: {
+      db: { query: () => ({ findOne: async () => ({ email: 'member@example.invalid' }) }) },
+      documents(uid: string) {
+        if (uid === 'api::organization-membership.organization-membership') return { findMany: async () => memberships };
+        if (uid === 'api::organization-invitation.organization-invitation') return { findMany: async () => [] };
+        if (uid === 'api::organization.organization') {
+          return { findOne: async ({ documentId }: any) => ({ documentId, plan: 'growth', planStatus: 'active' }) };
+        }
+        if (uid === 'api::project-environment-account.project-environment-account') {
+          return {
+            findMany: async () => [
+              { documentId: 'acc-keep', environmentId: 'env-keep-1' },
+              { documentId: 'acc-gone', environmentId: 'env-gone-1' },
+            ],
+            delete: async ({ documentId }: any) => { deletedAccounts.push(documentId); return {}; },
+          };
+        }
+        if (uid === 'api::project.project') {
+          return {
+            findOne: async () => project,
+            create: async (input: any) => { writes.push({ action: 'create', input }); return { documentId: 'proj-new' }; },
+            update: async (input: any) => { writes.push({ action: 'update', input }); return { documentId: 'proj-1' }; },
+          };
+        }
+        throw new Error(`Unexpected uid: ${uid}`);
+      },
+    } as any,
+    dependencies: {
+      getUserMemberships: async () => memberships as any,
+      assertOrganizationLimitAvailable: async () => {
+        limitChecks += 1;
+        if (options.limitReached) throw new errors.ForbiddenError('Project limit reached.');
+        return { effectivePlan: 'growth' } as any;
+      },
+    },
+  });
+
+  return { controller, writes, deletedAccounts, limitChecks: () => limitChecks };
+}
+
+const roleNotAllowed = (error: any) => {
+  assert.ok(error instanceof errors.ForbiddenError, String(error?.message));
+  assert.equal((error.details as any)?.code, 'ROLE_NOT_ALLOWED');
+  return true;
+};
+
+const createRequest = (data: Record<string, unknown>) => ({
+  ...createCtx({ name: 'Portal', organization: 'org-1', ...data }),
+  request: { method: 'POST', body: { data: { name: 'Portal', organization: 'org-1', ...data } } },
+});
+const updateRequest = (data: Record<string, unknown>) => ({
+  ...createCtx(data),
+  request: { method: 'PUT', body: { data } },
+  params: { documentId: 'proj-1' },
+});
+
+test('project create lets a designer create, checking the plan limit', async () => {
+  const { controller, writes, limitChecks } = roleHarness({ 'org-1': 'designer' });
+
+  await controller.create(createRequest({ key: 'PORT' }) as any);
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].input.data.organization, 'org-1');
+  assert.equal(limitChecks(), 2);
+});
+
+test('project create rejects a designer when the plan limit is reached', async () => {
+  const { controller, writes, limitChecks } = roleHarness({ 'org-1': 'designer' }, 'org-1', { limitReached: true });
+
+  await assert.rejects(() => controller.create(createRequest({}) as any), /Project limit reached/);
+
+  assert.equal(limitChecks(), 1);
+  assert.deepEqual(writes, []);
+});
+
+test('project create and update reject developer and viewer with ROLE_NOT_ALLOWED', async () => {
+  for (const role of ['developer', 'viewer']) {
+    const { controller, writes, limitChecks } = roleHarness({ 'org-1': role });
+
+    await assert.rejects(() => controller.create(createRequest({}) as any), roleNotAllowed, role);
+    await assert.rejects(() => controller.update(updateRequest({ name: 'Nuevo' }) as any), roleNotAllowed, role);
+
+    assert.equal(limitChecks(), 0, role);
+    assert.deepEqual(writes, [], role);
+  }
+});
+
+test('project update lets a designer save the allowed fields', async () => {
+  const { controller, writes } = roleHarness({ 'org-1': 'designer' });
+
+  await controller.update(updateRequest({ name: 'Nuevo', version: '2', status: 'paused' }) as any);
+
+  assert.deepEqual(writes.map(write => write.input.data), [
+    { name: 'Nuevo', version: '2', status: 'paused', organization: 'org-1' },
+  ]);
+});
+
+test('a designer cannot send any commercial key, even empty, on create or update', async () => {
+  for (const key of COMMERCIAL_KEYS) {
+    for (const value of ['x', '', null]) {
+      const { controller, writes } = roleHarness({ 'org-1': 'designer' });
+
+      await assert.rejects(() => controller.create(createRequest({ [key]: value }) as any), roleNotAllowed, key);
+      await assert.rejects(() => controller.update(updateRequest({ name: 'N', [key]: value }) as any), roleNotAllowed, key);
+
+      assert.deepEqual(writes, [], key);
+    }
+  }
+});
+
+test('owner and QA Lead keep writing commercial data', async () => {
+  for (const role of ['owner', 'qa-lead']) {
+    const { controller, writes } = roleHarness({ 'org-1': role });
+    const commercial = { contractNumber: 'C-1', currency: 'COP', paymentTermsDays: 30 };
+
+    await controller.create(createRequest(commercial) as any);
+    await controller.update(updateRequest(commercial) as any);
+
+    assert.deepEqual(writes.map(write => write.action), ['create', 'update']);
+    for (const write of writes) assert.equal(write.input.data.contractNumber, 'C-1', role);
+  }
+});
+
+test('the designer restriction applies only in the organization where the role is designer', async () => {
+  const roles = { 'org-1': 'designer', 'org-2': 'owner' };
+  const commercial = { contractNumber: 'C-1' };
+
+  const own = roleHarness(roles, 'org-2');
+  await own.controller.create(createRequest({ organization: 'org-2', ...commercial }) as any);
+  await own.controller.update(updateRequest(commercial) as any);
+  assert.deepEqual(own.writes.map(write => write.action), ['create', 'update']);
+
+  const restricted = roleHarness(roles, 'org-1');
+  await assert.rejects(() => restricted.controller.create(createRequest(commercial) as any), roleNotAllowed);
+  await assert.rejects(() => restricted.controller.update(updateRequest(commercial) as any), roleNotAllowed);
+  assert.deepEqual(restricted.writes, []);
+});
+
+test('a designer removing an environment deletes its orphaned accounts like an admin', async () => {
+  for (const role of ['designer', 'qa-lead']) {
+    const { controller, deletedAccounts } = roleHarness({ 'org-1': role });
+
+    await controller.update(
+      updateRequest({ environments: [{ id: 'env-keep-1', name: 'Test', url: 'test.midominio.com' }] }) as any,
+    );
+
+    assert.deepEqual(deletedAccounts, ['acc-gone'], role);
+  }
+});
+
+test('a designer cannot update an archived project', async () => {
+  const { controller, writes } = roleHarness({ 'org-1': 'designer' }, 'org-1', { archived: true });
+
+  await assert.rejects(
+    () => controller.update(updateRequest({ name: 'Nuevo' }) as any),
+    (error: any) => error.details?.code === 'PROJECT_ARCHIVED',
+  );
+  assert.deepEqual(writes, []);
+});
+
+// Un campo nuevo del proyecto no se abre al designer sin decidirlo: o va aquí o a COMMERCIAL_KEYS.
+const DESIGNER_WRITABLE_FIELDS = [
+  'name', 'key', 'description', 'version', 'status', 'icon', 'logoDataUrl', 'teamMembers', 'purpose',
+  'coreRequirements', 'businessRules', 'aiProjectInsights', 'aiWireframeBrief',
+  'aiProjectInsightsContextHash', 'aiWireframeBriefContextHash', 'applicationType', 'designSystem',
+  'projectStartAt', 'applicationCreatedAt', 'environments',
+];
+
+test('every project field is classified as designer-writable or commercial', async () => {
+  const { controller, writes } = roleHarness({ 'org-1': 'owner' });
+
+  await controller.create(createRequest({}) as any);
+
+  // `organization` la fija el controlador, no sale de la normalización.
+  const fields = Object.keys(writes[0].input.data).filter(field => field !== 'organization');
+  for (const field of fields) {
+    assert.notEqual(DESIGNER_WRITABLE_FIELDS.includes(field), COMMERCIAL_KEYS.has(field), `unclassified field: ${field}`);
+  }
 });

@@ -455,8 +455,19 @@ test('controller denies reveal to a viewer before reading, decrypting, rate limi
   assert.equal(limiterCalls, 0);
 });
 
-test('controller denies replace to viewer, manager and qa-engineer without writes', async () => {
-  for (const role of ['viewer', 'manager', 'qa-engineer']) {
+test('controller lets a designer replace the accounts', async () => {
+  const { controller, rows, createCtx } = createFixture({ role: 'designer' });
+
+  await controller.replace(
+    createCtx({ accounts: [{ environmentId: 'env-test-1', role: 'Admin', username: 'admin', password: 'pw' }] }),
+  );
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].username, 'admin');
+});
+
+test('controller denies replace to viewer, manager, qa-engineer and developer without writes', async () => {
+  for (const role of ['viewer', 'manager', 'qa-engineer', 'developer']) {
     const { controller, rows, writes, reads, createCtx } = createFixture({
       role,
       rows: [{ documentId: 'acc-a', projectDocumentId: 'project1', environmentId: 'env-test-1', role: 'R', username: 'a', position: 0 }],

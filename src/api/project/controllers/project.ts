@@ -2,7 +2,8 @@ import tenantAccess from '../../../policies/tenant-access';
 import { factories } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { ACCESS_ERROR_CODES, createAccessError } from '../../../utils/access-errors';
-import { ADMIN_ROLES, PROJECT_READ_ROLES, WIREFRAME_CREATE_ROLES } from '../../../utils/access';
+import { COLLABORATOR_ROLES, PROJECT_READ_ROLES, PROJECT_WRITE_ROLES, WIREFRAME_CREATE_ROLES } from '../../../utils/access';
+import { COMMERCIAL_KEYS } from '../../../utils/collaborator-redaction';
 import { findTenantScoped } from '../../../utils/tenant-scoped-find';
 import { keepPresentKeys } from '../../../utils/partial-update';
 import { getEffectivePlan } from '../../../utils/subscription';
@@ -69,7 +70,7 @@ type ProjectControllerDependencies = {
   assertOrganizationFeatureAvailable: typeof assertOrganizationFeatureAvailable;
   getEffectivePlan: typeof getEffectivePlan;
   resolveActorName: typeof resolveActorName;
-  adminRoles: readonly string[];
+  projectWriteRoles: readonly string[];
 };
 
 type CreateProjectControllerInput = {
@@ -88,7 +89,7 @@ function resolveDependencies(
     assertOrganizationFeatureAvailable,
     getEffectivePlan,
     resolveActorName,
-    adminRoles: ADMIN_ROLES,
+    projectWriteRoles: PROJECT_WRITE_ROLES,
     ...overrides,
   };
 }
@@ -315,11 +316,30 @@ async function resolveOrganizationDocumentId(
   return allowedOrganizationDocumentIds[0];
 }
 
+// Los colaboradores que escriben proyectos (designer) no pueden tocar los datos comerciales en la
+// organización donde actúan como tales. Basta con que la clave venga, aunque sea null o vacía.
+function assertCommercialDataWritable(
+  memberships: Awaited<ReturnType<typeof getUserMemberships>>,
+  organizationDocumentId: string,
+  payload: ProjectPayload,
+) {
+  const isCollaborator = memberships.some(
+    membership =>
+      membership.organization?.documentId === organizationDocumentId &&
+      COLLABORATOR_ROLES.includes((membership.organizationRole?.code || '') as any),
+  );
+
+  if (isCollaborator && Object.keys(payload).some(key => COMMERCIAL_KEYS.has(key))) {
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Your organization role cannot edit commercial data.');
+  }
+}
+
 async function ensureProjectCreationAllowed(
   input: CreateProjectControllerInput,
   userId: number,
-  requestedOrganization?: string,
+  payload: ProjectPayload,
 ) {
+  const requestedOrganization = payload.organization;
   const dependencies = resolveDependencies(input.dependencies);
   const memberships = await dependencies.getUserMemberships(input.strapi, userId);
   const targetMembership =
@@ -336,9 +356,11 @@ async function ensureProjectCreationAllowed(
     throw new errors.ForbiddenError('An active organization membership is required.');
   }
 
-  if (!dependencies.adminRoles.includes(roleCode as any)) {
-    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner or QA Lead can create projects.');
+  if (!dependencies.projectWriteRoles.includes(roleCode as any)) {
+    throw createAccessError(ACCESS_ERROR_CODES.ROLE_NOT_ALLOWED, 'Only Owner, QA Lead or Designer can create projects.');
   }
+
+  assertCommercialDataWritable(memberships, organizationDocumentId, payload);
 
   const organization = await input.strapi.documents('api::organization.organization').findOne({
     documentId: organizationDocumentId,
@@ -380,7 +402,7 @@ export function createProjectController(input: CreateProjectControllerInput) {
       const { organizationDocumentId } = await ensureProjectCreationAllowed(
         input,
         userId,
-        payload.organization,
+        payload,
       );
 
       if (hasAiProjectPayload(payload)) {
@@ -416,7 +438,7 @@ export function createProjectController(input: CreateProjectControllerInput) {
 
     async update(ctx) {
       await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
-        { contentTypeUid: 'api::project.project', allowedRoles: ADMIN_ROLES }, { strapi: input.strapi });
+        { contentTypeUid: 'api::project.project', allowedRoles: PROJECT_WRITE_ROLES }, { strapi: input.strapi });
       const userId = ctx.state.user?.id;
 
       if (!userId) {
@@ -444,6 +466,11 @@ export function createProjectController(input: CreateProjectControllerInput) {
         input,
         userId,
         existing.organization?.documentId || payload.organization,
+      );
+      assertCommercialDataWritable(
+        await dependencies.getUserMemberships(input.strapi, userId),
+        organizationDocumentId,
+        payload,
       );
       const organization = await input.strapi.documents('api::organization.organization').findOne({
         documentId: organizationDocumentId,
@@ -486,8 +513,8 @@ export function createProjectController(input: CreateProjectControllerInput) {
       ctx.body = { data: updated };
     },
 
-    // Guarda solo el brief de wireframes (y su hash), para el rol Designer, que no puede editar el
-    // proyecto. Rechaza cualquier otra clave. La política ya descarta un proyecto archivado (PUT).
+    // Guarda solo el brief de wireframes (y su hash), para quien genera wireframes (incluido el rol
+    // Designer). Rechaza cualquier otra clave. La política ya descarta un proyecto archivado (PUT).
     async saveWireframeBrief(ctx) {
       await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
         { contentTypeUid: 'api::project.project', allowedRoles: WIREFRAME_CREATE_ROLES }, { strapi: input.strapi });
@@ -551,8 +578,8 @@ export function createProjectController(input: CreateProjectControllerInput) {
       };
     },
 
-    // Guarda solo el sistema de diseño del proyecto, para el rol Designer, que no puede editar el
-    // proyecto. Usa la misma validación que la actualización del proyecto y rechaza cualquier otra
+    // Guarda solo el sistema de diseño del proyecto, para quien genera wireframes (incluido el rol
+    // Designer). Usa la misma validación que la actualización del proyecto y rechaza cualquier otra
     // clave. La política ya descarta un proyecto archivado (PUT).
     async saveDesignSystem(ctx) {
       await tenantAccess({ ...ctx, params: { ...ctx.params, documentId: ctx.params.documentId || ctx.params.id } },
@@ -591,7 +618,7 @@ export function createProjectController(input: CreateProjectControllerInput) {
     },
 
     // Guarda solo el «Contexto del proyecto» (propósito, requisitos, reglas de negocio, tipo de
-    // aplicación y sistema de diseño), para el rol Designer, que no puede editar el proyecto. Valida
+    // aplicación y sistema de diseño), para quien genera wireframes (incluido el rol Designer). Valida
     // con las mismas reglas que la actualización genérica, rechaza cualquier otra clave y no toca los
     // hashes de contexto de IA. La política ya descarta un proyecto archivado (PUT).
     async saveContext(ctx) {
